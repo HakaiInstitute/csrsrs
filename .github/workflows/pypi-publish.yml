@@ -7,9 +7,17 @@ on:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
 
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   wheels:
     name: wheel - ${{ matrix.target }}
+    permissions:
+      contents: read
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -20,13 +28,15 @@ jobs:
           - { os: macos-latest, target: aarch64 }
           - { os: macos-13, target: x86_64 }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: Set version from tag
         shell: bash
         run: V="${GITHUB_REF_NAME#v}" perl -pi -e 's/^version = ".*"/version = "$ENV{V}"/ if /^version = / && !$done++' Cargo.toml
       - uses: ./.github/actions/setup-native-deps
         if: runner.os == 'macOS'
-      - uses: PyO3/maturin-action@v1
+      - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
           target: ${{ matrix.target }}
           manylinux: ${{ matrix.manylinux || 'auto' }}
@@ -36,35 +46,44 @@ jobs:
       - name: Vendor libtiff into macOS wheel
         if: runner.os == 'macOS'
         run: pipx run delocate delocate-wheel -v dist/*.whl
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: wheel-${{ matrix.os }}-${{ matrix.target }}
           path: dist
 
   sdist:
+    name: sdist
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: Set version from tag
         shell: bash
         run: V="${GITHUB_REF_NAME#v}" perl -pi -e 's/^version = ".*"/version = "$ENV{V}"/ if /^version = / && !$done++' Cargo.toml
-      - uses: PyO3/maturin-action@v1
+      - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
           command: sdist
           args: --out dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: sdist
           path: dist
 
   publish:
+    name: publish to PyPI
+    permissions: {}
     needs: [wheels, sdist]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: dist
           merge-multiple: true
-      - uses: pypa/gh-action-pypi-publish@release/v1
+      # TODO: switch to Trusted Publishing (needs a trusted publisher configured on
+      # PyPI, then `id-token: write` here and no password).
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3 # zizmor: ignore[use-trusted-publishing]
         with:
           password: ${{ secrets.PYPI_TOKEN }}
