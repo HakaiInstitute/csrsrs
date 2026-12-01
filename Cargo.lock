@@ -287,7 +287,7 @@ checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 
 [[package]]
 name = "csrsrs"
-version = "0.9.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "insta",
  "proj-sys",
@@ -298,7 +298,7 @@ dependencies = [
 
 [[package]]
 name = "csrsrs-cli"
-version = "0.9.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "anyhow",
  "assert_cmd",
@@ -309,7 +309,7 @@ dependencies = [
 
 [[package]]
 name = "csrsrs-py"
-version = "0.9.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "csrsrs",
  "numpy",
@@ -824,7 +824,7 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 
 [[package]]
 name = "ras-trx"
-version = "0.9.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "anyhow",
  "assert_cmd",

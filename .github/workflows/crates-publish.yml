@@ -4,8 +4,12 @@ on:
   push:
     branches-ignore:
       - '**'
+    # vX.Y.Z releases; vX.Y.Z-{alpha,beta,rc}.N prereleases (see scripts/set-version.sh)
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-alpha.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+'
 
 permissions: {}
 
