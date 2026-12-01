@@ -17,6 +17,11 @@ CLI and PyO3 bindings (the `csrsrs` PyPI package) sit on top of it.
   - `proj.rs`: the only `unsafe` code: a thin wrapper over the PROJ C API (`proj_trans_generic`)
   - `transformer.rs`: `CsrsTransformer` / `TransformerBuilder`
 - `crates/csrsrs-cli`: `csrsrs` binary (clap)
+- `crates/ras-trx`: `ras-trx` binary for GeoTIFF rasters (orthos, DEMs). Links system GDAL via the `gdal`
+  crate, pinned to a georust git rev (the crates.io release lacks GDAL 3.13 support). Shifts the
+  geotransform by a tie-point translation (`ties.rs`) instead of resampling; adds dz to DEM pixels.
+  Falls back to resampling (`warp.rs`: inverse-transformed tie grid + Rust kernels, rayon) for zone
+  changes or poor fits.
 - `crates/csrsrs-py`: PyO3 module `csrsrs._csrsrs`. Its Python API matches the old pure-Python `csrspy` package (only the import name changed).
 - `python/csrsrs`: pure-Python parts (enums, utils, `.pyi` stubs)
 - `tests/fixtures/trx_cases.toml`: TRX/GPS-H reference cases used by **both** Rust and Python tests
@@ -30,6 +35,9 @@ CLI and PyO3 bindings (the `csrsrs` PyPI package) sit on top of it.
 - Python: `uv sync --extra test --extra dev`, then `uv run pytest`
 - Rebuild the Python extension after Rust changes: `uv sync --reinstall-package csrsrs`
 - Python lint: `uv run ruff check python tests`
+- ras-trx needs a GDAL linked against PROJ >= 9.9 (e.g. Homebrew) and libclang (bindgen). It cannot be
+  built with `--features csrsrs/bundled` (two PROJs in one process). Without GDAL, use
+  `cargo test --workspace --exclude ras-trx`.
 
 ## Notes
 

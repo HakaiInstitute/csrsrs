@@ -31,10 +31,37 @@ jobs:
       - uses: ./.github/actions/grids
 
       - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets --features csrsrs/bundled -- -D warnings
-      - run: cargo test --workspace --features csrsrs/bundled
+      # ras-trx links GDAL, which would clash with a bundled PROJ; it has its own job.
+      - run: cargo clippy --workspace --exclude ras-trx --all-targets --features csrsrs/bundled -- -D warnings
+      - run: cargo test --workspace --exclude ras-trx --features csrsrs/bundled
         env:
           INSTA_UPDATE: "no"
+
+  ras-trx:
+    # Needs GDAL linked against PROJ >= 9.9. Ubuntu's packages link an older PROJ,
+    # so both come from conda-forge. The runner's clang serves bindgen.
+    name: ras-trx - ubuntu
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash -el {0} # login shell activates the micromamba env
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ras-trx
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: gdal
+          create-args: -c conda-forge libgdal-core>=3.13 proj>=9.9 pkg-config
+          cache-environment: true
+      - uses: ./.github/actions/grids
+      - run: echo "LD_LIBRARY_PATH=$CONDA_PREFIX/lib" >> "$GITHUB_ENV"
+      - run: cargo clippy --locked -p ras-trx --all-targets -- -D warnings
+      - run: cargo test --locked -p ras-trx
 
   python:
     name: python ${{ matrix.py }} - ${{ matrix.os }}

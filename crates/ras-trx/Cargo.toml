@@ -1,0 +1,28 @@
+[package]
+name = "ras-trx"
+description = "Transform GeoTIFF rasters (DEMs, orthomosaics) between ITRF/WGS84 and NAD83(CSRS)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "ras-trx"
+path = "src/main.rs"
+
+[dependencies]
+csrsrs.workspace = true
+gdal = { git = "https://github.com/georust/gdal", rev = "c0a6266b", features = ["bindgen"] }
+gdal-sys = { git = "https://github.com/georust/gdal", rev = "c0a6266b", features = ["bindgen"] }
+clap = { version = "4", features = ["derive"] }
+anyhow = "1"
+rayon = "1"
+
+[dev-dependencies]
+assert_cmd = "2"
+tempfile = "3"
+
+[lints]
+workspace = true

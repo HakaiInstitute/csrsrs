@@ -99,6 +99,49 @@ Input is one point per line, either whitespace- or comma-separated. Extra column
 and a header row are passed through unchanged. Use `-i`/`-o` for files and
 `--print-pipeline` to see the PROJ pipeline. Run `csrsrs --help` for all options.
 
+## Rasters
+
+`ras-trx` transforms GeoTIFF orthomosaics and DEMs:
+
+```bash
+cargo install --path crates/ras-trx   # needs GDAL, linked against PROJ >= 9.9
+
+# Orthomosaic: NAD83(CSRS) epoch 2010 → WGS84 epoch 2024.5 (UTM zone read from the file)
+ras-trx ortho.tif ortho_wgs84.tif \
+  --s-ref nad83csrs --s-epoch 2010 --t-ref wgs84 --t-epoch 2024.5
+
+# DEM: also convert CGVD2013 heights to WGS84 ellipsoidal heights, write a COG
+ras-trx dem.tif dem_wgs84.tif --dem --cog \
+  --s-ref nad83csrs --s-epoch 2010 --s-vd cgg2013a \
+  --t-ref wgs84 --t-epoch 2024.5 --t-vd wgs84
+```
+
+Within one UTM zone, the horizontal change across a raster is a translation to
+well under a millimetre. `ras-trx` transforms a grid of tie points with csrsrs,
+checks that a single translation fits them (to `--max-error` pixels, default
+0.1), and only rewrites the georeferencing. Pixels are not resampled; GeoTIFF
+inputs are copied byte for byte. With `--dem`, the height change is computed at
+the tie points and bilinearly interpolated into every valid pixel (float bands
+only). The output CRS carries the target epoch, and the source and target specs
+and the PROJ pipeline are stored as `CSRSRS_*` metadata. Use `--dry-run` to see
+the shift and fit without writing anything.
+
+When a translation isn't enough (a change of UTM zone or coordinate type, a fit
+outside `--max-error`, or `--force-warp`), the raster is resampled onto a new grid
+snapped to whole pixels: `--resample nearest|bilinear|cubic` (default bilinear),
+and `--resolution` sets the pixel size (default: the source's). A tie grid in
+output space is transformed back to the source with csrsrs, so the mapping is
+exact to about 1e-5 px. Nodata, alpha bands and masks are respected; images with
+neither nodata nor alpha get an output mask band.
+
+```bash
+# Move a DEM from UTM zone 10 to zone 9 while changing frames
+ras-trx dem.tif dem_z9.tif --dem --t-coords utm9 \
+  --s-ref nad83csrs --s-epoch 2010 --s-vd cgg2013a --t-ref wgs84 --t-epoch 2024.5 --t-vd wgs84
+```
+
+Rotated geotransforms are not supported.
+
 ## Rust
 
 ```rust
