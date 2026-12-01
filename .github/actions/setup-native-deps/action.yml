@@ -18,9 +18,10 @@ runs:
       with:
         path: ~/AppData/Local/vcpkg/archives
         key: vcpkg-tiff-sqlite3-v1-${{ runner.os }}
+    # The env/path writes below hold fixed vcpkg paths only, nothing attacker-controlled.
     - if: runner.os == 'Windows'
       shell: bash
-      run: |
+      run: | # zizmor: ignore[github-env]
         "$VCPKG_INSTALLATION_ROOT/vcpkg" install "tiff[core,zip]:x64-windows-static-md" "sqlite3[tool]:x64-windows-static-md"
         prefix="$(cygpath -m "$VCPKG_INSTALLATION_ROOT")/installed/x64-windows-static-md"
         echo "CMAKE_PREFIX_PATH=$prefix" >> "$GITHUB_ENV"
