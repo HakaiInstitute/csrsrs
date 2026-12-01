@@ -1,239 +1,168 @@
-# CSRSPY
+# CSRSRS
 
-[![PyPI version](https://badge.fury.io/py/csrspy.svg)](https://badge.fury.io/py/csrspy)
-[![tests](https://github.com/tayden/csrspy/actions/workflows/tests.yml/badge.svg)](https://github.com/tayden/csrspy/actions/workflows/tests.yml)
+[![tests](https://github.com/tayden/csrsrs/actions/workflows/tests.yml/badge.svg)](https://github.com/tayden/csrsrs/actions/workflows/tests.yml)
 
-*ITRF/NAD83CSRS coordinate transforms in Python.*
+*ITRF/NAD83(CSRS) coordinate transforms in Rust and Python, built on PROJ.*
 
-## Table of Contents
+CSRSRS transforms coordinates between ITRF realizations (ITRF88–ITRF2020, and
+WGS84) and NAD83(CSRS). It also handles epoch shifts and conversions between GRS80
+ellipsoidal heights and orthometric heights in CGG2013, CGG2013a and HT2_2010v70.
 
-1. [Installation](#installation)
-2. [About](#about)
-3. [Usage](#usage)
-    - [Basic Example](#basic-example)
-    - [Advanced Usage](#advanced-usage)
-4. [API Reference](#api-reference)
-5. [Developer Guide](#developer-guide)
-    - [Setting Up the Development Environment](#setting-up-the-development-environment)
-    - [Running Tests](#running-tests)
-    - [Updating the Library](#updating-the-library)
-    - [Publishing to PyPI](#publishing-to-pypi)
-6. [Contributing](#contributing)
-7. [License](#license)
-
-## Installation
-
-Install with pip:
-
-```bash
-pip install csrspy
-```
-
-## About
-
-CSRSPY provides coordinate transformation utilities to transform coordinates between
-various ITRF realization and NAD83 (CSRS).
-Furthermore, this library provides the ability to transform between reference epochs and
-between GRS80 ellipsoidal heights and
-orthometric heights in CGG2013, CGG2013a, and HT2_2010v70 vertical datums.
-
-CSRSPY is tested for accuracy against official tools from Natural Resources Canada (
-specifically,
+Results are checked against official Natural Resources Canada tools:
 [TRX](https://webapp.csrs-scrs.nrcan-rncan.gc.ca/geod/tools-outils/trx.php) and
-[GPS-H](https://webapp.csrs-scrs.nrcan-rncan.gc.ca/geod/tools-outils/gpsh.php)).
+[GPS-H](https://webapp.csrs-scrs.nrcan-rncan.gc.ca/geod/tools-outils/gpsh.php).
 
-If you're hoping to transform LAS/LAZ file coordinates using CSRSPY, check out
+> **Renamed from `csrspy`.** This is the Rust rewrite of
+> [csrspy](https://github.com/HakaiInstitute/csrspy). The Python API is unchanged
+> apart from the import name: replace `from csrspy import ...` with
+> `from csrsrs import ...`.
+
+If you want to transform LAS/LAZ files, see
 [LAS-TRX](https://github.com/HakaiInstitute/LAS-TRX).
 
-## Usage
+The project contains:
 
-### Basic Example
+| Path                  | What                                                       |
+|-----------------------|------------------------------------------------------------|
+| `crates/csrsrs`       | Rust library (the transformation engine)                   |
+| `crates/csrsrs-cli`   | `csrsrs` command-line tool                                 |
+| `crates/csrsrs-py`    | PyO3 bindings, published to PyPI as `csrsrs`               |
+| `python/csrsrs`       | Python package (enums, utils, type stubs)                  |
+| `tests/fixtures`      | TRX/GPS-H reference cases shared by the Rust and Python tests |
 
-Here's a simple example of how to use CSRSPY to transform coordinates:
+## Grid files
 
-```python
-from csrspy import CSRSTransformer
-from csrspy.enums import Reference, CoordType, VerticalDatum
+Transformations need NRCan grid files. PROJ must be able to find them:
 
-transformer = CSRSTransformer(s_ref_frame=Reference.ITRF14,
-                              t_ref_frame=Reference.NAD83CSRS,
-                              s_coords=CoordType.GEOG, t_coords=CoordType.UTM10,
-                              s_epoch=2023.58, t_epoch=2002.0,
-                              s_vd=VerticalDatum.GRS80, t_vd=VerticalDatum.CGG2013A)
-
-in_coords = [(-123.365646, 48.428421, 0)]
-out_coords = list(transformer(in_coords))
-print(out_coords)  # Output: [(472952.4353700947, 5363983.41690525, 18.968777523406512)]
+```bash
+scripts/fetch-grids.sh                 # into PROJ's per-user data directory
+# or: projsync --area-of-use Canada
+# or, from Python: csrsrs.utils.sync_missing_grid_files()
 ```
 
-### Advanced Usage
+You can also let PROJ download grid data on demand by passing `network=True`
+(Python), `--network` (CLI), or `.network(true)` (Rust).
 
-CSRSPY supports various coordinate types, reference frames, and vertical datums. Here's
-an example of a more complex transformation:
+## Python
+
+```bash
+pip install csrsrs
+```
 
 ```python
-from csrspy import CSRSTransformer
-from csrspy.enums import Reference, CoordType, VerticalDatum
+from csrsrs import CSRSTransformer
+from csrsrs.enums import CoordType, Reference, VerticalDatum
 
 transformer = CSRSTransformer(
-    s_ref_frame=Reference.ITRF14,
-    t_ref_frame=Reference.NAD83CSRS,
-    s_coords=CoordType.GEOG,
-    t_coords=CoordType.UTM10,
-    s_epoch=2002,
-    t_epoch=2010,
-    s_vd=VerticalDatum.GRS80,
-    t_vd=VerticalDatum.HT2_2010v70
+    s_ref_frame=Reference.ITRF14, t_ref_frame=Reference.NAD83CSRS,
+    s_coords=CoordType.GEOG, t_coords=CoordType.UTM10,
+    s_epoch=2023.58, t_epoch=2002.0,
+    s_vd=VerticalDatum.GRS80, t_vd=VerticalDatum.CGG2013A,
 )
 
-in_coords = [(-123.365646, 48.428421, 0)]
-out_coords = list(transformer(in_coords))
-print(out_coords)  # Output: [(472952.3385926245, 5363983.279823124, 18.81151352316209)]
+print(transformer([(-123.365646, 48.428421, 0)]))
+# [(472952.4353700947, 5363983.41690525, 18.968777523406512)]
 ```
 
-## API Reference
+Enum members and plain strings (`"itrf14"`, `"utm10"`, `"cgg2013a"`) can be used interchangeably.
+If not given, `t_coords` and `t_epoch` default to the source values. `s_vd`
+defaults to GRS80, and `t_vd` defaults to `s_vd`.
 
-### CSRSTransformer
-
-The main class for performing coordinate transformations.
+For large point sets, pass an `(N, 3)` NumPy array. This is much faster and
+releases the GIL:
 
 ```python
-# CSRSTransformer(
-#    s_ref_frame: Reference | str,
-#    t_ref_frame: Reference | str,
-#    s_coords: CoordType | str,
-#    t_coords: CoordType | str,
-#    s_epoch: float,
-#    t_epoch: float,
-#    s_vd: VerticalDatum | str = VerticalDatum.GRS80,
-#    t_vd: VerticalDatum | str = VerticalDatum.GRS80,
-#    epoch_shift_grid: str = "ca_nrc_NAD83v70VG.tif"
-# )
+import numpy as np
+out = transformer.transform_array(np.array([[-123.365646, 48.428421, 0.0]]))
 ```
 
-#### Parameters:
+Other things worth knowing:
 
-- `s_ref_frame`: Source reference frame
-- `t_ref_frame`: Target reference frame
-- `s_coords`: Source coordinate type
-- `t_coords`: Target coordinate type
-- `s_epoch`: Source epoch in decimal year format
-- `t_epoch`: Target epoch in decimal year format
-- `s_vd`: Source vertical datum
-- `t_vd`: Target vertical datum
-- `epoch_shift_grid`: Name of the proj grid file used for epoch transformations
+- `transformer.pipeline` is the PROJ pipeline being run. You can paste it into `cct` to debug.
+- Points that can't be transformed (e.g. outside a grid) come back as `inf`.
+- An incompatible frame/vertical-datum pair raises `ValueError`. A PROJ setup
+  problem, such as a missing grid, raises `csrsrs.ProjError`.
+- `csrsrs.utils.date_to_decimal_year(date)` converts a `datetime.date` to a decimal year.
 
-### Enums
-
-- `Reference`: Enumeration of supported reference frames
-- `CoordType`: Enumeration of supported coordinate types
-- `VerticalDatum`: Enumeration of supported vertical datums
-
-## Utility Functions
-
-CSRSPY provides some utility functions to assist with common tasks:
-
-### date_to_decimal_year
-
-Converts a date object to a decimal year representation.
-
-```python
-from datetime import date
-from csrspy.utils import date_to_decimal_year
-
-d = date(2023, 6, 15)
-decimal_year = date_to_decimal_year(d)
-print(decimal_year)  # Output: 2023.4520547945206
-```
-
-### sync_missing_grid_files
-
-Synchronizes missing PROJ grid files for the Canada area of use. This function should be
-called to ensure all necessary grid files are downloaded before using the
-`CSRSTransformer` class.
-
-```python
-from csrspy.utils import sync_missing_grid_files
-
-sync_missing_grid_files()
-```
-
-This function will download any missing grid files required for transformations in the
-Canada area. It uses the pyproj library to manage the synchronization process.
-
-## Developer Guide
-
-### Setting Up the Development Environment
-
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/HakaiInstitute/csrspy.git
-   cd csrspy
-   ```
-
-2. Install uv (if not already installed):
-   ```bash
-   curl -LsSf https://astral.sh/uv/install.sh | sh
-   ```
-
-3. Install dependencies:
-   ```bash
-   uv sync
-   ```
-
-4. Activate the virtual environment:
-   ```bash
-   source .venv/bin/activate
-   ```
-
-### Running Tests
-
-To run the tests, use the following command:
+## Command line
 
 ```bash
-uv run pytest
+cargo install --path crates/csrsrs-cli
+
+echo "-123.365646 48.428421 0" | csrsrs \
+  --s-ref itrf14 --s-coords geog --s-epoch 2023.58 \
+  --t-ref nad83csrs --t-coords utm10 --t-epoch 2002 --t-vd cgg2013a
+# 472952.4354 5363983.4169 18.9688
 ```
 
-To run tests across multiple Python versions, use tox:
+Input is one point per line, either whitespace- or comma-separated. Extra columns
+and a header row are passed through unchanged. Use `-i`/`-o` for files and
+`--print-pipeline` to see the PROJ pipeline. Run `csrsrs --help` for all options.
+
+## Rust
+
+```rust
+use csrsrs::{CoordType, CrsSpec, CsrsTransformer, Reference, VerticalDatum};
+
+let t = CsrsTransformer::new(
+    CrsSpec::new(Reference::Itrf14, CoordType::Geog, 2023.58),
+    CrsSpec::new(Reference::Nad83Csrs, CoordType::Utm(10), 2002.0)
+        .vd(VerticalDatum::Cgg2013a),
+)?;
+let mut pts = [[-123.365646, 48.428421, 0.0]];
+t.transform(&mut pts)?;          // or t.transform_columns(&mut xs, &mut ys, &mut zs)
+```
+
+By default the crate links the system libproj (>= 9.9) through pkg-config.
+Enable the `bundled` feature to build PROJ from source instead (needs cmake and
+libtiff).
+
+## How it works
+
+Each transformer compiles the request into **one PROJ pipeline**, with NAD83(CSRS)
+in the middle:
+
+```text
++proj=pipeline
+  +step +proj=unitconvert +xy_in=deg +xy_out=rad          # input → geodetic
+  +step +proj=cart +ellps=GRS80                           # → ECEF
+  +step +proj=helmert +convention=position_vector ...     # ITRF2014 → NAD83(CSRS)
+  +step +inv +proj=deformation +t_epoch=2002 +grids=ca_nrc_NAD83v70VG.tif
+  +step +proj=set +v_4=2002 +omit_inv                     # now at the target epoch
+  +step +inv +proj=cart +ellps=GRS80                      # → geodetic
+  +step +inv +proj=vgridshift +grids=ca_nrc_CGG2013an83.tif +multiplier=1
+  +step +proj=utm +zone=10 +ellps=GRS80                   # → output
+```
+
+The source epoch is passed in as each point's time coordinate, which the
+time-dependent Helmert and the deformation model use. Helmert parameters are
+NRCan's published values (`crates/csrsrs/src/frame.rs`). Adjacent steps that
+undo each other are removed, so transforms with nothing to do (e.g. ECEF→ECEF in
+the same frame and epoch) become `+proj=noop`.
+
+## Development
 
 ```bash
-uv run tox
+scripts/fetch-grids.sh            # once
+cargo test --workspace            # Rust: unit, reference, snapshot, CLI tests
+cargo clippy --workspace --all-targets -- -D warnings
+uv sync --extra test --extra dev  # builds the extension module with maturin
+uv run pytest                     # Python tests
 ```
 
-### Updating the Library
+- **Reference cases** live in `tests/fixtures/trx_cases.toml` and are used by both
+  test suites. To add a case, add a `[[case]]` entry.
+- **Pipeline snapshots** (`crates/csrsrs/tests/snapshots`) record the PROJ
+  pipeline for each reference case. If you change the pipeline on purpose, review
+  and accept the new snapshots with `cargo insta review`.
+- After changing Rust code, run `uv sync --reinstall-package csrsrs` to rebuild the
+  Python extension.
 
-1. Make your changes in the appropriate files.
-2. Update tests if necessary.
-3. Run the tests to ensure everything is working.
-4. Update the version number in `pyproject.toml`.
-5. Commit your changes and push to the repository.
+### Releasing
 
-### Publishing to PyPI
-
-1. Ensure all tests pass and the version number is updated.
-2. Build the package:
-   ```bash
-   uv build
-   ```
-3. Create a new tag with the version number:
-   ```bash
-   git tag v0.1.0
-   git push origin v0.1.0
-   ```
-
-4. The GitHub Action will automatically build and publish the package to PyPI when a new
-   tag is pushed.
-
-## Contributing
-
-Contributions to CSRSPY are welcome! Please follow these steps:
-
-1. Fork the repository.
-2. Create a new branch for your feature or bug fix.
-3. Write tests for your changes.
-4. Make your changes and ensure all tests pass.
-5. Submit a pull request with a clear description of your changes.
+Push a `vX.Y.Z` tag. CI sets the workspace version from the tag, builds abi3
+wheels for Linux and macOS with bundled PROJ, plus an sdist, and publishes them to PyPI.
 
 ## License
 
-CSRSPY is released under the [MIT License](https://opensource.org/licenses/MIT).
+CSRSRS is released under the [MIT License](https://opensource.org/licenses/MIT).

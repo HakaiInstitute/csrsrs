@@ -1,0 +1,32 @@
+[package]
+name = "csrsrs"
+description = "ITRF / NAD83(CSRS) coordinate transformations with epoch and vertical datum shifts, built on PROJ"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+keywords = ["geodesy", "proj", "nad83", "itrf", "csrs"]
+categories = ["science::geo"]
+
+[features]
+default = []
+# Build PROJ (and SQLite) from source instead of linking the system libproj.
+# TIFF support is required: all NRCan grids are GeoTIFFs. libtiff must be
+# installed on the build machine.
+bundled = ["proj-sys/bundled_proj_sqlite", "proj-sys/tiff"]
+# Allow PROJ to fetch missing grid chunks on demand from cdn.proj.org.
+network = ["proj-sys/network"]
+
+[dependencies]
+proj-sys.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+insta = "1"
+serde = { version = "1", features = ["derive"] }
+toml = "0.9"
+
+[lints]
+workspace = true

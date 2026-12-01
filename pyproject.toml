@@ -1,13 +1,13 @@
 [project]
-name = "csrspy"
-version = "0.0.0"
-description = "ITRF/NAD83CSRS coordinate transforms in Python"
+name = "csrsrs"
+dynamic = ["version"]
+description = "ITRF/NAD83CSRS coordinate transforms in Python, backed by Rust and PROJ"
 authors = [
     {name = "Taylor Denouden", email = "taylor.denouden@hakai.org"}
 ]
 requires-python = ">=3.11"
 dependencies = [
-    "pyproj>=3.6",
+    "numpy>=1.26",
 ]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -30,14 +30,20 @@ dev = [
     "pre-commit>=3.3.3",
     "ruff>=0.6.2",
     "tox>=4.6",
+    "maturin>=1.9,<2",
 ]
 
 [build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
 
-[tool.hatch.build.targets.wheel]
-packages = ["csrspy"]
+[tool.maturin]
+manifest-path = "crates/csrsrs-py/Cargo.toml"
+python-source = "python"
+module-name = "csrsrs._csrsrs"
+
+[tool.pytest.ini_options]
+testpaths = ["tests/python"]
 
 [tool.ruff]
 fix = true
@@ -60,10 +66,13 @@ ignore = [
 quote-style = "double"
 
 [tool.ruff.lint.per-file-ignores]
-"tests/*" = [
+"python/csrsrs/*.pyi" = ["D", "PYI021"]
+"tests/**" = [
     "D", # Docstring issues
     "S101",  # Use of `assert`
     "ANN001", # Annotations should be used
     "ANN201", # Return type annotation missing
     "PLR2004", # Magic values
+    "INP001",  # tests are not a package
+    "ANN003",  # **kwargs annotations
 ]

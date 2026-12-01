@@ -1,0 +1,10 @@
+---
+source: crates/csrsrs/tests/trx_reference.rs
+expression: p
+---
++proj=pipeline
+  +step +inv +proj=utm +zone=10 +ellps=GRS80
+  +step +proj=cart +ellps=GRS80
+  +step +inv +proj=helmert +convention=position_vector +t_epoch=2010.000 +x=1.04880000 +dx=0.00290000 +y=-1.91100000 +dy=-0.00040000 +z=-0.51550000 +dz=-0.00080000 +rx=-0.02367160 +drx=0.00005680 +ry=0.00337990 +dry=0.00093230 +rz=-0.01138920 +drz=-0.00001840 +s=-0.00040000 +ds=0.00000000
+  +step +inv +proj=cart +ellps=GRS80
+  +step +proj=unitconvert +xy_in=rad +xy_out=deg

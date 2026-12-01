@@ -1,0 +1,10 @@
+---
+source: crates/csrsrs/tests/trx_reference.rs
+expression: p
+---
++proj=pipeline
+  +step +inv +proj=deformation +t_epoch=2010.00000 +grids=ca_nrc_NAD83v70VG.tif
+  +step +proj=set +v_4=2010.00000 +omit_inv
+  +step +inv +proj=helmert +convention=position_vector +t_epoch=2010.000 +x=1.00460000 +dx=0.00069000 +y=-1.91041000 +dy=-0.00070000 +z=-0.51547000 +dz=0.00046000 +rx=-0.02678138 +drx=-0.00006667 +ry=0.00042027 +dry=0.00075744 +rz=-0.01093206 +drz=0.00005133 +s=-0.00175109 +ds=-0.00018201
+  +step +inv +proj=cart +ellps=GRS80
+  +step +proj=unitconvert +xy_in=rad +xy_out=deg

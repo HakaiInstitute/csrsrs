@@ -7,36 +7,54 @@ on:
     branches:
       - main
 
+env:
+  CARGO_TERM_COLOR: always
+  # Distro PROJ packages are older than proj-sys requires, so build PROJ from
+  # source (with TIFF support for the NRCan GeoTIFF grids).
+  MATURIN_PEP517_ARGS: --features bundled
+
 jobs:
-  test:
-    name: test ${{ matrix.py }} - ${{ matrix.os }}
+  rust:
+    name: rust - ${{ matrix.os }}
     runs-on: ${{ matrix.os }}-latest
     strategy:
       fail-fast: false
       matrix:
-        os:
-          - Ubuntu
-          - Windows
-          - MacOs
-        py:
-          - "3.15"
-          - "3.14"
-          - "3.13"
-          - "3.12"
-          - "3.11"
+        os: [ubuntu, macos]
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/setup-native-deps
+      - uses: ./.github/actions/grids
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@v6
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --features csrsrs/bundled -- -D warnings
+      - run: cargo test --workspace --features csrsrs/bundled
+        env:
+          INSTA_UPDATE: "no"
+
+  python:
+    name: python ${{ matrix.py }} - ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu, macos]
+        py: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/setup-native-deps
+      - uses: ./.github/actions/grids
+      - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
           python-version: ${{ matrix.py }}
-
-      - name: Install dependencies
-        run: |
-          uv sync --extra test
-          uv run pyproj sync --area-of-use=Canada
-
-      - name: Run tests
-        run: uv run pytest
+      - run: uv sync --extra test
+      - run: uv run ruff check python tests
+        if: matrix.py == '3.13'
+      - run: uv run pytest

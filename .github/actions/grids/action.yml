@@ -1,0 +1,13 @@
+name: NRCan PROJ grids
+description: Restore or download the grid files csrsrs needs into PROJ's per-user data directory
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v4
+      with:
+        path: |
+          ~/.local/share/proj
+          ~/Library/Application Support/proj
+        key: proj-grids-v1-${{ runner.os }}-${{ hashFiles('scripts/fetch-grids.sh') }}
+    - shell: bash
+      run: scripts/fetch-grids.sh

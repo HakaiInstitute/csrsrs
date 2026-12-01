@@ -1,7 +1,4 @@
-# This workflow will upload a Python Package using Twine when a release is created
-# For more information see: https://help.github.com/en/actions/language-and-framework-guides/using-python-with-github-actions#publishing-to-package-registries
-
-name: Upload Python Package
+name: Publish
 
 on:
   push:
@@ -9,33 +6,65 @@ on:
       - '**'
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
-jobs:
-  deploy:
 
+jobs:
+  wheels:
+    name: wheel - ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64, manylinux: "2_28" }
+          - { os: ubuntu-24.04-arm, target: aarch64, manylinux: "2_28" }
+          - { os: macos-latest, target: aarch64 }
+          - { os: macos-13, target: x86_64 }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set version from tag
+        shell: bash
+        run: V="${GITHUB_REF_NAME#v}" perl -pi -e 's/^version = ".*"/version = "$ENV{V}"/ if /^version = / && !$done++' Cargo.toml
+      - uses: ./.github/actions/setup-native-deps
+        if: runner.os == 'macOS'
+      - uses: PyO3/maturin-action@v1
+        with:
+          target: ${{ matrix.target }}
+          manylinux: ${{ matrix.manylinux || 'auto' }}
+          # abi3: one wheel per platform covers Python >= 3.11
+          args: --release --features bundled --out dist
+          before-script-linux: dnf install -y cmake libtiff-devel pkgconf-pkg-config
+      - name: Vendor libtiff into macOS wheel
+        if: runner.os == 'macOS'
+        run: pipx run delocate delocate-wheel -v dist/*.whl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.os }}-${{ matrix.target }}
+          path: dist
+
+  sdist:
     runs-on: ubuntu-latest
     steps:
-      - name: Get tag
-        id: tag
-        run: echo "tag=${GITHUB_REF#refs/tags/v}" >> $GITHUB_ENV
-
       - uses: actions/checkout@v4
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v6
+      - name: Set version from tag
+        shell: bash
+        run: V="${GITHUB_REF_NAME#v}" perl -pi -e 's/^version = ".*"/version = "$ENV{V}"/ if /^version = / && !$done++' Cargo.toml
+      - uses: PyO3/maturin-action@v1
         with:
-          enable-cache: true
-          python-version: 3.12
+          command: sdist
+          args: --out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdist
+          path: dist
 
-      - name: Install dependencies
-        run: uv sync
-
-      - name: Update version and build
-        run: |
-          echo "__version__ = '${{ env.tag }}\n'" >> ./csrspy/__init__.py
-          sed -i 's/version = ".*"/version = "${{ env.tag }}"/' pyproject.toml
-          uv build
-
-      - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
+  publish:
+    needs: [wheels, sdist]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}

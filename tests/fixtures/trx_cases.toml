@@ -1,0 +1,653 @@
+# Reference cases from NRCan TRX / GPS-H. Shared by Rust and Python test suites.
+# Each case: transform `input` from `source` to `target`; compare with `expected`
+# using `xy_tol` for the first two components and `h_tol` for the third.
+
+[[case]]
+name = "to_nad83_00"
+origin = "TRX"
+source = { frame = "itrf14", coords = "geog", epoch = 2010.0, vd = "grs80" }
+target = { frame = "nad83csrs", coords = "utm10", epoch = 2010.0, vd = "grs80" }
+input = [-123.365646, 48.428421, 0.0]
+expected = [472952.399, 5363983.346, 0.291]
+xy_tol = 0.001
+h_tol = 0.001
+
+[[case]]
+name = "to_nad83_01"
+origin = "TRX"
+source = { frame = "itrf14", coords = "geog", epoch = 2010.0, vd = "grs80" }
+target = { frame = "nad83csrs", coords = "geog", epoch = 2010.0, vd = "grs80" }
+input = [-123.365646, 48.428421, 0.0]
+expected = [-123.36562798, 48.42841703, 0.291]
+xy_tol = 1e-07
+h_tol = 0.001
+
+[[case]]
+name = "to_nad83_02"
+origin = "TRX"
+source = { frame = "itrf14", coords = "geog", epoch = 2010.0, vd = "grs80" }
+target = { frame = "nad83csrs", coords = "cart", epoch = 2010.0, vd = "grs80" }
+input = [-123.365646, 48.428421, 0.0]
+expected = [-2332023.027, -3541319.459, 4748619.68]
+xy_tol = 0.001
+h_tol = 0.001
+
+[[case]]
+name = "to_nad83_03"
+origin = "TRX"
+source = { frame = "itrf14", coords = "geog", epoch = 2010.0, vd = "grs80" }
+target = { frame = "nad83csrs", coords = "cart", epoch = 2007.0, vd = "grs80" }
+input = [-123.365646, 48.428421, 0.0]
+expected = [-2332023.056, -3541319.457, 4748619.672]
+xy_tol = 0.001
+h_tol = 0.001
+
+[[case]]
+name = "to_nad83_04"
+origin = "TRX"
+source = { frame = "itrf00", coords = "geog", epoch = 2010.0, vd = "grs80" }
+target = { frame = "nad83csrs", coords = "cart", epoch = 2007.0, vd = "grs80" }
+input = [-123.365646, 48.428421, 0.0]
+expected = [-2332023.051, -3541319.451, 4748619.688]
+xy_tol = 0.001
+h_tol = 0.001
+
+[[case]]
+name = "to_nad83_05"
+origin = "TRX"
+source = { frame = "itrf05", coords = "utm10", epoch = 2010.0, vd = "grs80" }
+target = { frame = "nad83csrs", coords = "cart", epoch = 2014.0, vd = "grs80" }
+input = [472953.533, 5363982.768, -0.196]
+expected = [-2332021.271, -3541321.343, 4748618.868]
+xy_tol = 0.001
+h_tol = 0.001
+
+[[case]]
+name = "to_nad83_06"
+origin = "TRX"
+source = { frame = "itrf08", coords = "cart", epoch = 2010.0, vd = "grs80" }
+target = { frame = "nad83csrs", coords = "utm10", epoch = 2014.0, vd = "grs80" }
+input = [-2332023.0, -3541319.0, 4748619.0]
+expected = [472953.532, 5363982.764, -0.196]
+xy_tol = 0.001
+h_tol = 0.001
+
+[[case]]
+name = "to_nad83_07"
+origin = "TRX"
+source = { frame = "itrf14", coords = "utm10", epoch = 2010.0, vd = "grs80" }
+target = { frame = "nad83csrs", coords = "cart", epoch = 2014.0, vd = "grs80" }
+input = [472953.533, 5363982.768, -0.196]
+expected = [-2332021.271, -3541321.345, 4748618.87]
+xy_tol = 0.001
+h_tol = 0.001
+
+[[case]]
+name = "to_nad83_08"
+origin = "TRX"
+source = { frame = "itrf97", coords = "geog", epoch = 2010.0, vd = "grs80" }
+target = { frame = "nad83csrs", coords = "utm10", epoch = 2010.0, vd = "grs80" }
+input = [-123.365646, 48.428421, 0.0]
+expected = [472952.387, 5363983.385, 0.316]
+xy_tol = 0.001
+h_tol = 0.001
+
+[[case]]
+name = "to_nad83_09"
+origin = "TRX"
+source = { frame = "itrf96", coords = "geog", epoch = 2010.0, vd = "grs80" }
+target = { frame = "nad83csrs", coords = "utm10", epoch = 2010.0, vd = "grs80" }
+input = [-123.365646, 48.428421, 0.0]
+expected = [472952.375, 5363983.346, 0.314]
+xy_tol = 0.001
+h_tol = 0.001
+
+[[case]]
+name = "to_nad83_10"
+origin = "TRX"
+source = { frame = "itrf94", coords = "geog", epoch = 2010.0, vd = "grs80" }
+target = { frame = "nad83csrs", coords = "utm10", epoch = 2010.0, vd = "grs80" }
+input = [-123.365646, 48.428421, 0.0]
+expected = [472952.375, 5363983.346, 0.314]
+xy_tol = 0.001
+h_tol = 0.001
+
+[[case]]
+name = "to_nad83_11"
+origin = "TRX"
+source = { frame = "itrf93", coords = "geog", epoch = 2010.0, vd = "grs80" }
+target = { frame = "nad83csrs", coords = "utm10", epoch = 2010.0, vd = "grs80" }
+input = [-123.365646, 48.428421, 0.0]
+expected = [472952.523, 5363983.35, 0.29]
+xy_tol = 0.001
+h_tol = 0.001
+
+[[case]]
+name = "to_nad83_12"
+origin = "TRX"
+source = { frame = "itrf92", coords = "geog", epoch = 2010.0, vd = "grs80" }
+target = { frame = "nad83csrs", coords = "utm10", epoch = 2010.0, vd = "grs80" }
+input = [-123.365646, 48.428421, 0.0]
+expected = [472952.37, 5363983.347, 0.329]
+xy_tol = 0.001
+h_tol = 0.001
+
+[[case]]
+name = "to_nad83_13"
+origin = "TRX"
+source = { frame = "itrf91", coords = "geog", epoch = 2010.0, vd = "grs80" }
+target = { frame = "nad83csrs", coords = "utm10", epoch = 2010.0, vd = "grs80" }
+input = [-123.365646, 48.428421, 0.0]
+expected = [472952.367, 5363983.337, 0.337]
+xy_tol = 0.001
+h_tol = 0.001
+
+[[case]]
+name = "to_nad83_14"
+origin = "TRX"
+source = { frame = "itrf90", coords = "geog", epoch = 2010.0, vd = "grs80" }
+target = { frame = "nad83csrs", coords = "utm10", epoch = 2010.0, vd = "grs80" }
+input = [-123.365646, 48.428421, 0.0]
+expected = [472952.367, 5363983.351, 0.344]
+xy_tol = 0.001
+h_tol = 0.001
+
+[[case]]
+name = "to_nad83_15"
+origin = "TRX"
+source = { frame = "itrf89", coords = "geog", epoch = 2010.0, vd = "grs80" }
+target = { frame = "nad83csrs", coords = "utm10", epoch = 2010.0, vd = "grs80" }
+input = [-123.365646, 48.428421, 0.0]
+expected = [472952.376, 5363983.359, 0.366]
+xy_tol = 0.001
+h_tol = 0.001
+
+[[case]]
+name = "to_nad83_16"
+origin = "TRX"
+source = { frame = "itrf88", coords = "geog", epoch = 2010.0, vd = "grs80" }
+target = { frame = "nad83csrs", coords = "utm10", epoch = 2010.0, vd = "grs80" }
+input = [-123.365646, 48.428421, 0.0]
+expected = [472952.359, 5363983.402, 0.342]
+xy_tol = 0.001
+h_tol = 0.001
+
+[[case]]
+name = "to_nad83_17"
+origin = "TRX"
+source = { frame = "itrf14", coords = "geog", epoch = 2002.0, vd = "grs80" }
+target = { frame = "nad83csrs", coords = "utm10", epoch = 2002.0, vd = "cgg2013a" }
+input = [-123.365646, 48.428421, 0.0]
+expected = [472952.272, 5363983.238, 18.969]
+xy_tol = 0.001
+h_tol = 0.018
+
+[[case]]
+name = "to_nad83_18"
+origin = "TRX"
+source = { frame = "itrf14", coords = "geog", epoch = 2002.0, vd = "grs80" }
+target = { frame = "nad83csrs", coords = "utm10", epoch = 2002.0, vd = "cgg2013" }
+input = [-123.365646, 48.428421, 0.0]
+expected = [472952.272, 5363983.238, 18.969]
+xy_tol = 0.001
+h_tol = 0.018
+
+[[case]]
+name = "to_nad83_19"
+origin = "TRX"
+source = { frame = "itrf14", coords = "geog", epoch = 2002.0, vd = "grs80" }
+target = { frame = "nad83csrs", coords = "utm10", epoch = 2010.0, vd = "ht2_2010v70" }
+input = [-123.365646, 48.428421, 0.0]
+expected = [472952.339, 5363983.28, 18.806]
+xy_tol = 0.001
+h_tol = 0.018
+
+[[case]]
+name = "to_nad83_20"
+origin = "TRX"
+source = { frame = "itrf14", coords = "utm10", epoch = 2019.5, vd = "grs80" }
+target = { frame = "nad83csrs", coords = "utm10", epoch = 1997.0, vd = "grs80" }
+input = [408125.36, 5635102.83, 2170.79]
+expected = [408126.754, 5635102.429, 2170.925]
+xy_tol = 0.001
+h_tol = 0.001
+
+[[case]]
+name = "to_nad83_21"
+origin = "TRX"
+source = { frame = "itrf14", coords = "utm10", epoch = 2010.0, vd = "grs80" }
+target = { frame = "nad83csrs", coords = "utm10", epoch = 2010.0, vd = "grs80" }
+input = [472953.533, 5363982.768, -0.196]
+expected = [472954.864, 5363982.321, 0.095]
+xy_tol = 0.001
+h_tol = 0.001
+
+[[case]]
+name = "to_nad83_22"
+origin = "TRX"
+source = { frame = "itrf14", coords = "cart", epoch = 2010.0, vd = "grs80" }
+target = { frame = "nad83csrs", coords = "utm10", epoch = 2010.0, vd = "grs80" }
+input = [-2332023.0, -3541319.0, 4748619.0]
+expected = [472953.5, 5363982.747, -0.191]
+xy_tol = 0.001
+h_tol = 0.001
+
+[[case]]
+name = "to_nad83_23"
+origin = "TRX"
+source = { frame = "itrf14", coords = "geog", epoch = 2010.0, vd = "grs80" }
+target = { frame = "nad83csrs", coords = "utm10", epoch = 2010.0, vd = "grs80" }
+input = [-123.365646, 48.428421, 0.0]
+expected = [472952.399, 5363983.346, 0.291]
+xy_tol = 0.001
+h_tol = 0.001
+
+[[case]]
+name = "to_nad83_24"
+origin = "TRX"
+source = { frame = "wgs84", coords = "geog", epoch = 2002.0, vd = "wgs84" }
+target = { frame = "nad83csrs", coords = "utm10", epoch = 2010.0, vd = "ht2_2010v70" }
+input = [-123.365646, 48.428421, 0.0]
+expected = [472952.339, 5363983.28, 18.806]
+xy_tol = 0.001
+h_tol = 0.018
+
+[[case]]
+name = "to_nad83_25"
+origin = "TRX"
+source = { frame = "itrf20", coords = "utm10", epoch = 2010.0, vd = "grs80" }
+target = { frame = "nad83csrs", coords = "utm10", epoch = 2010.0, vd = "grs80" }
+input = [472952.399, 5363983.346, 0.291]
+expected = [472953.729, 5363982.898, 0.58]
+xy_tol = 0.001
+h_tol = 0.001
+
+[[case]]
+name = "from_nad83_00"
+origin = "TRX"
+source = { frame = "nad83csrs", coords = "utm10", epoch = 2010.0, vd = "grs80" }
+target = { frame = "itrf14", coords = "geog", epoch = 2010.0, vd = "grs80" }
+input = [472952.399, 5363983.346, 0.291]
+expected = [-123.365646, 48.428421, 0.0]
+xy_tol = 1e-07
+h_tol = 0.001
+
+[[case]]
+name = "from_nad83_01"
+origin = "TRX"
+source = { frame = "nad83csrs", coords = "geog", epoch = 2010.0, vd = "grs80" }
+target = { frame = "itrf14", coords = "geog", epoch = 2010.0, vd = "grs80" }
+input = [-123.36562798, 48.42841703, 0.291]
+expected = [-123.365646, 48.428421, 0.0]
+xy_tol = 1e-07
+h_tol = 0.001
+
+[[case]]
+name = "from_nad83_02"
+origin = "TRX"
+source = { frame = "nad83csrs", coords = "cart", epoch = 2010.0, vd = "grs80" }
+target = { frame = "itrf14", coords = "geog", epoch = 2010.0, vd = "grs80" }
+input = [-2332023.027, -3541319.459, 4748619.68]
+expected = [-123.365646, 48.428421, 0.0]
+xy_tol = 1e-07
+h_tol = 0.001
+
+[[case]]
+name = "from_nad83_03"
+origin = "TRX"
+source = { frame = "nad83csrs", coords = "cart", epoch = 2007.0, vd = "grs80" }
+target = { frame = "itrf14", coords = "geog", epoch = 2010.0, vd = "grs80" }
+input = [-2332023.056, -3541319.457, 4748619.672]
+expected = [-123.365646, 48.428421, 0.0]
+xy_tol = 1e-07
+h_tol = 0.001
+
+[[case]]
+name = "from_nad83_04"
+origin = "TRX"
+source = { frame = "nad83csrs", coords = "cart", epoch = 2007.0, vd = "grs80" }
+target = { frame = "itrf00", coords = "geog", epoch = 2010.0, vd = "grs80" }
+input = [-2332023.051, -3541319.451, 4748619.688]
+expected = [-123.365646, 48.428421, 0.0]
+xy_tol = 1e-07
+h_tol = 0.001
+
+[[case]]
+name = "from_nad83_05"
+origin = "TRX"
+source = { frame = "nad83csrs", coords = "cart", epoch = 2014.0, vd = "grs80" }
+target = { frame = "itrf05", coords = "utm10", epoch = 2010.0, vd = "grs80" }
+input = [-2332021.271, -3541321.343, 4748618.868]
+expected = [472953.533, 5363982.768, -0.196]
+xy_tol = 0.001
+h_tol = 0.001
+
+[[case]]
+name = "from_nad83_06"
+origin = "TRX"
+source = { frame = "nad83csrs", coords = "utm10", epoch = 2014.0, vd = "grs80" }
+target = { frame = "itrf08", coords = "cart", epoch = 2010.0, vd = "grs80" }
+input = [472953.532, 5363982.764, -0.196]
+expected = [-2332023.0, -3541319.0, 4748619.0]
+xy_tol = 0.001
+h_tol = 0.001
+
+[[case]]
+name = "from_nad83_07"
+origin = "TRX"
+source = { frame = "nad83csrs", coords = "cart", epoch = 2014.0, vd = "grs80" }
+target = { frame = "itrf14", coords = "utm10", epoch = 2010.0, vd = "grs80" }
+input = [-2332021.271, -3541321.345, 4748618.87]
+expected = [472953.533, 5363982.768, -0.196]
+xy_tol = 0.001
+h_tol = 0.001
+
+[[case]]
+name = "from_nad83_08"
+origin = "TRX"
+source = { frame = "nad83csrs", coords = "utm10", epoch = 2010.0, vd = "grs80" }
+target = { frame = "itrf97", coords = "geog", epoch = 2010.0, vd = "grs80" }
+input = [472952.387, 5363983.385, 0.316]
+expected = [-123.365646, 48.428421, 0.0]
+xy_tol = 1e-07
+h_tol = 0.001
+
+[[case]]
+name = "from_nad83_09"
+origin = "TRX"
+source = { frame = "nad83csrs", coords = "utm10", epoch = 2010.0, vd = "grs80" }
+target = { frame = "itrf96", coords = "geog", epoch = 2010.0, vd = "grs80" }
+input = [472952.375, 5363983.346, 0.314]
+expected = [-123.365646, 48.428421, 0.0]
+xy_tol = 1e-07
+h_tol = 0.001
+
+[[case]]
+name = "from_nad83_10"
+origin = "TRX"
+source = { frame = "nad83csrs", coords = "utm10", epoch = 2010.0, vd = "grs80" }
+target = { frame = "itrf94", coords = "geog", epoch = 2010.0, vd = "grs80" }
+input = [472952.375, 5363983.346, 0.314]
+expected = [-123.365646, 48.428421, 0.0]
+xy_tol = 1e-07
+h_tol = 0.001
+
+[[case]]
+name = "from_nad83_11"
+origin = "TRX"
+source = { frame = "nad83csrs", coords = "utm10", epoch = 2010.0, vd = "grs80" }
+target = { frame = "itrf93", coords = "geog", epoch = 2010.0, vd = "grs80" }
+input = [472952.523, 5363983.35, 0.29]
+expected = [-123.365646, 48.428421, 0.0]
+xy_tol = 1e-07
+h_tol = 0.001
+
+[[case]]
+name = "from_nad83_12"
+origin = "TRX"
+source = { frame = "nad83csrs", coords = "utm10", epoch = 2010.0, vd = "grs80" }
+target = { frame = "itrf92", coords = "geog", epoch = 2010.0, vd = "grs80" }
+input = [472952.37, 5363983.347, 0.329]
+expected = [-123.365646, 48.428421, 0.0]
+xy_tol = 1e-07
+h_tol = 0.001
+
+[[case]]
+name = "from_nad83_13"
+origin = "TRX"
+source = { frame = "nad83csrs", coords = "utm10", epoch = 2010.0, vd = "grs80" }
+target = { frame = "itrf91", coords = "geog", epoch = 2010.0, vd = "grs80" }
+input = [472952.367, 5363983.337, 0.337]
+expected = [-123.365646, 48.428421, 0.0]
+xy_tol = 1e-07
+h_tol = 0.001
+
+[[case]]
+name = "from_nad83_14"
+origin = "TRX"
+source = { frame = "nad83csrs", coords = "utm10", epoch = 2010.0, vd = "grs80" }
+target = { frame = "itrf90", coords = "geog", epoch = 2010.0, vd = "grs80" }
+input = [472952.367, 5363983.351, 0.344]
+expected = [-123.365646, 48.428421, 0.0]
+xy_tol = 1e-07
+h_tol = 0.001
+
+[[case]]
+name = "from_nad83_15"
+origin = "TRX"
+source = { frame = "nad83csrs", coords = "utm10", epoch = 2010.0, vd = "grs80" }
+target = { frame = "itrf89", coords = "geog", epoch = 2010.0, vd = "grs80" }
+input = [472952.376, 5363983.359, 0.366]
+expected = [-123.365646, 48.428421, 0.0]
+xy_tol = 1e-07
+h_tol = 0.001
+
+[[case]]
+name = "from_nad83_16"
+origin = "TRX"
+source = { frame = "nad83csrs", coords = "utm10", epoch = 2010.0, vd = "grs80" }
+target = { frame = "itrf88", coords = "geog", epoch = 2010.0, vd = "grs80" }
+input = [472952.359, 5363983.402, 0.342]
+expected = [-123.365646, 48.428421, 0.0]
+xy_tol = 1e-07
+h_tol = 0.001
+
+[[case]]
+name = "from_nad83_17"
+origin = "TRX"
+source = { frame = "nad83csrs", coords = "utm10", epoch = 2002.0, vd = "cgg2013a" }
+target = { frame = "itrf14", coords = "geog", epoch = 2002.0, vd = "grs80" }
+input = [472952.272, 5363983.238, 18.969]
+expected = [-123.365646, 48.428421, 0.0]
+xy_tol = 1e-07
+h_tol = 0.018
+
+[[case]]
+name = "from_nad83_18"
+origin = "TRX"
+source = { frame = "nad83csrs", coords = "utm10", epoch = 2002.0, vd = "cgg2013" }
+target = { frame = "itrf14", coords = "geog", epoch = 2002.0, vd = "grs80" }
+input = [472952.272, 5363983.238, 18.969]
+expected = [-123.365646, 48.428421, 0.0]
+xy_tol = 1e-07
+h_tol = 0.018
+
+[[case]]
+name = "from_nad83_19"
+origin = "TRX"
+source = { frame = "nad83csrs", coords = "utm10", epoch = 2010.0, vd = "ht2_2010v70" }
+target = { frame = "itrf14", coords = "geog", epoch = 2002.0, vd = "grs80" }
+input = [472952.339, 5363983.28, 18.806]
+expected = [-123.365646, 48.428421, 0.0]
+xy_tol = 1e-07
+h_tol = 0.018
+
+[[case]]
+name = "from_nad83_20"
+origin = "TRX"
+source = { frame = "nad83csrs", coords = "utm10", epoch = 1997.0, vd = "grs80" }
+target = { frame = "itrf14", coords = "utm10", epoch = 2019.5, vd = "grs80" }
+input = [408126.754, 5635102.429, 2170.925]
+expected = [408125.36, 5635102.83, 2170.79]
+xy_tol = 0.001
+h_tol = 0.001
+
+[[case]]
+name = "from_nad83_21"
+origin = "TRX"
+source = { frame = "nad83csrs", coords = "utm10", epoch = 2010.0, vd = "grs80" }
+target = { frame = "itrf14", coords = "utm10", epoch = 2010.0, vd = "grs80" }
+input = [472954.864, 5363982.321, 0.095]
+expected = [472953.533, 5363982.768, -0.196]
+xy_tol = 0.001
+h_tol = 0.001
+
+[[case]]
+name = "from_nad83_22"
+origin = "TRX"
+source = { frame = "nad83csrs", coords = "utm10", epoch = 2010.0, vd = "grs80" }
+target = { frame = "itrf14", coords = "cart", epoch = 2010.0, vd = "grs80" }
+input = [472953.5, 5363982.747, -0.191]
+expected = [-2332023.0, -3541319.0, 4748619.0]
+xy_tol = 0.001
+h_tol = 0.001
+
+[[case]]
+name = "from_nad83_23"
+origin = "TRX"
+source = { frame = "nad83csrs", coords = "utm10", epoch = 2010.0, vd = "grs80" }
+target = { frame = "itrf14", coords = "geog", epoch = 2010.0, vd = "grs80" }
+input = [472952.399, 5363983.346, 0.291]
+expected = [-123.365646, 48.428421, 0.0]
+xy_tol = 1e-07
+h_tol = 0.001
+
+[[case]]
+name = "from_nad83_24"
+origin = "TRX"
+source = { frame = "nad83csrs", coords = "utm10", epoch = 2010.0, vd = "grs80" }
+target = { frame = "wgs84", coords = "geog", epoch = 2010.0, vd = "wgs84" }
+input = [472952.399, 5363983.346, 0.291]
+expected = [-123.365646, 48.428421, 0.0]
+xy_tol = 1e-07
+h_tol = 0.001
+
+[[case]]
+name = "from_nad83_25"
+origin = "TRX"
+source = { frame = "nad83csrs", coords = "utm10", epoch = 2010.0, vd = "grs80" }
+target = { frame = "itrf20", coords = "utm10", epoch = 2010.0, vd = "grs80" }
+input = [472952.399, 5363983.346, 0.291]
+expected = [472951.069, 5363983.794, 0.002]
+xy_tol = 0.001
+h_tol = 0.001
+
+[[case]]
+name = "nad83_cgg2013a_to_ht2"
+origin = "GPS-H"
+source = { frame = "nad83csrs", coords = "utm10", epoch = 2002.0, vd = "cgg2013a" }
+target = { frame = "nad83csrs", coords = "utm10", epoch = 2002.0, vd = "ht2_2010v70" }
+input = [472952.272, 5363983.238, 18.969]
+expected = [472952.272, 5363983.238, 18.816]
+xy_tol = 0.001
+h_tol = 0.001
+
+[[case]]
+name = "nad83_cgg2013a_to_grs80"
+origin = "GPS-H"
+source = { frame = "nad83csrs", coords = "utm10", epoch = 2002.0, vd = "cgg2013a" }
+target = { frame = "nad83csrs", coords = "utm10", epoch = 2002.0, vd = "grs80" }
+input = [472952.272, 5363983.238, 18.969]
+expected = [472952.272, 5363983.238, 0.302]
+xy_tol = 0.001
+h_tol = 0.01
+
+[[case]]
+name = "itrf14_to_itrf00"
+origin = "TRX"
+source = { frame = "itrf14", coords = "geog", epoch = 2002.0, vd = "grs80" }
+target = { frame = "itrf00", coords = "utm10", epoch = 2000.0, vd = "grs80" }
+input = [-123.365646, 48.428421, 0.0]
+expected = [472951.082, 5363983.805, 0.001]
+xy_tol = 0.001
+h_tol = 0.001
+
+[[case]]
+name = "ecef_itrf14_to_nad83csrs"
+origin = "TRX"
+source = { frame = "itrf14", coords = "cart", epoch = 2010.0, vd = "grs80" }
+target = { frame = "nad83csrs", coords = "cart", epoch = 2010.0, vd = "grs80" }
+input = [-2332023.0, -3541319.0, 4748619.0]
+expected = [-2332022.174, -3541320.17, 4748618.925]
+xy_tol = 0.01
+h_tol = 0.01
+
+[[case]]
+name = "ecef_wgs84_to_nad83csrs"
+origin = "TRX"
+source = { frame = "wgs84", coords = "cart", epoch = 2010.0, vd = "wgs84" }
+target = { frame = "nad83csrs", coords = "cart", epoch = 2010.0, vd = "grs80" }
+input = [-2332023.0, -3541319.0, 4748619.0]
+expected = [-2332022.174, -3541320.17, 4748618.925]
+xy_tol = 0.01
+h_tol = 0.01
+
+[[case]]
+name = "ecef_nad83csrs_to_itrf14"
+origin = "TRX"
+source = { frame = "nad83csrs", coords = "cart", epoch = 2010.0, vd = "grs80" }
+target = { frame = "itrf14", coords = "cart", epoch = 2010.0, vd = "grs80" }
+input = [-2332022.174, -3541320.17, 4748618.925]
+expected = [-2332023.0, -3541319.0, 4748619.0]
+xy_tol = 0.01
+h_tol = 0.01
+
+[[case]]
+name = "ecef_nad83csrs_to_wgs84"
+origin = "TRX"
+source = { frame = "nad83csrs", coords = "cart", epoch = 2010.0, vd = "grs80" }
+target = { frame = "wgs84", coords = "cart", epoch = 2010.0, vd = "wgs84" }
+input = [-2332022.174, -3541320.17, 4748618.925]
+expected = [-2332023.0, -3541319.0, 4748619.0]
+xy_tol = 0.01
+h_tol = 0.01
+
+[[case]]
+name = "ecef_itrf00_to_itrf14"
+origin = "TRX"
+source = { frame = "itrf00", coords = "cart", epoch = 2010.0, vd = "grs80" }
+target = { frame = "itrf14", coords = "cart", epoch = 2010.0, vd = "grs80" }
+input = [-2332023.005, -3541319.006, 4748619.019]
+expected = [-2332023.001, -3541319.0, 4748619.035]
+xy_tol = 0.01
+h_tol = 0.01
+
+[[case]]
+name = "ecef_itrf14_to_itrf08"
+origin = "TRX"
+source = { frame = "itrf14", coords = "cart", epoch = 2010.0, vd = "grs80" }
+target = { frame = "itrf08", coords = "cart", epoch = 2010.0, vd = "grs80" }
+input = [-2332023.0, -3541319.0, 4748619.0]
+expected = [-2332022.998, -3541318.998, 4748619.002]
+xy_tol = 0.01
+h_tol = 0.01
+
+[[case]]
+name = "ecef_itrf05_to_itrf20"
+origin = "TRX"
+source = { frame = "itrf05", coords = "cart", epoch = 2010.0, vd = "grs80" }
+target = { frame = "itrf20", coords = "cart", epoch = 2010.0, vd = "grs80" }
+input = [-2332023.002, -3541319.003, 4748619.009]
+expected = [-2332023.002, -3541319.002, 4748619.009]
+xy_tol = 0.01
+h_tol = 0.01
+
+[[case]]
+name = "ecef_epoch_itrf14_to_2007"
+origin = "TRX"
+source = { frame = "itrf14", coords = "cart", epoch = 2010.0, vd = "grs80" }
+target = { frame = "nad83csrs", coords = "cart", epoch = 2007.0, vd = "grs80" }
+input = [-2332023.0, -3541319.0, 4748619.0]
+expected = [-2332022.202, -3541320.169, 4748618.915]
+xy_tol = 0.1
+h_tol = 0.1
+
+[[case]]
+name = "ecef_epoch_wgs84_to_2014"
+origin = "TRX"
+source = { frame = "wgs84", coords = "cart", epoch = 2010.0, vd = "wgs84" }
+target = { frame = "nad83csrs", coords = "cart", epoch = 2014.0, vd = "grs80" }
+input = [-2332023.0, -3541319.0, 4748619.0]
+expected = [-2332022.136, -3541320.173, 4748618.937]
+xy_tol = 0.1
+h_tol = 0.1
+
+[[case]]
+name = "ecef_epoch_itrf08_to_2014"
+origin = "TRX"
+source = { frame = "itrf08", coords = "cart", epoch = 2010.0, vd = "grs80" }
+target = { frame = "nad83csrs", coords = "cart", epoch = 2014.0, vd = "grs80" }
+input = [-2332023.0, -3541319.0, 4748619.0]
+expected = [-2332022.138, -3541320.175, 4748618.935]
+xy_tol = 0.1
+h_tol = 0.1

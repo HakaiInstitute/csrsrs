@@ -1,0 +1,9 @@
+---
+source: crates/csrsrs/tests/trx_reference.rs
+expression: p
+---
++proj=pipeline
+  +step +inv +proj=utm +zone=10 +ellps=GRS80
+  +step +proj=vgridshift +grids=ca_nrc_CGG2013an83.tif +multiplier=1
+  +step +inv +proj=vgridshift +grids=ca_nrc_HT2_2010v70.tif +multiplier=1
+  +step +proj=utm +zone=10 +ellps=GRS80

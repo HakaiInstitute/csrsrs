@@ -1,71 +1,43 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Guidance for Claude Code when working in this repository.
 
 ## Project Overview
 
-CSRSPY is a Python library for coordinate transformations between ITRF realizations and NAD83 (CSRS). It handles coordinate type conversions, epoch transformations, and vertical datum shifts for the Canada area of use.
+csrsrs transforms coordinates between ITRF realizations and NAD83(CSRS), including epoch shifts and
+vertical datum (geoid) changes, for Canada. The engine is a Rust crate on PROJ (via `proj-sys`). A
+CLI and PyO3 bindings (the `csrsrs` PyPI package) sit on top of it.
 
-## Development Commands
+## Layout
 
-### Dependencies and Environment
-- **Install dependencies**: `uv sync`
-- **Install with dev dependencies**: `uv sync --extra dev`
-- **Activate virtual environment**: `source .venv/bin/activate`
-- **Sync PROJ grid files**: `pyproj sync --area-of-use=Canada` (required before running tests)
+- `crates/csrsrs`: core library
+  - `pipeline.rs`: builds a single PROJ pipeline string per transformation. **Most logic is here.**
+  - `frame.rs`: `Reference` enum + NRCan Helmert parameter table
+  - `coords.rs`, `spec.rs`: `CoordType`, `VerticalDatum`, `CrsSpec` + validation rules
+  - `proj.rs`: the only `unsafe` code: a thin wrapper over the PROJ C API (`proj_trans_generic`)
+  - `transformer.rs`: `CsrsTransformer` / `TransformerBuilder`
+- `crates/csrsrs-cli`: `csrsrs` binary (clap)
+- `crates/csrsrs-py`: PyO3 module `csrsrs._csrsrs`. Its Python API matches the old pure-Python `csrspy` package (only the import name changed).
+- `python/csrsrs`: pure-Python parts (enums, utils, `.pyi` stubs)
+- `tests/fixtures/trx_cases.toml`: TRX/GPS-H reference cases used by **both** Rust and Python tests
 
-### Testing
-- **Run tests**: `uv run pytest`
-- **Run tests across Python versions**: `uv run tox`
-- **Individual test**: `uv run pytest tests/test_main.py::test_function_name`
+## Commands
 
-### Code Quality
-- **Lint code**: `uv run ruff check`
-- **Format code**: `uv run ruff format`
+- Fetch grids (needed before tests): `scripts/fetch-grids.sh`
+- Rust tests: `cargo test --workspace`
+- Lint: `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --all`
+- Accept intended pipeline changes: `cargo insta review` (or `INSTA_UPDATE=always cargo test`)
+- Python: `uv sync --extra test --extra dev`, then `uv run pytest`
+- Rebuild the Python extension after Rust changes: `uv sync --reinstall-package csrsrs`
+- Python lint: `uv run ruff check python tests`
 
-### Build and Publish
-- **Build package**: `uv build`
-- **Publish**: Done via GitHub Actions when tags are pushed
+## Notes
 
-## Architecture
-
-### Core Components
-
-**CSRSTransformer** (`main.py`): Main transformation class that orchestrates coordinate transformations by composing multiple transformation steps. Uses a strategy pattern with `_ToNAD83` and `_FromNAD83` classes.
-
-**Transformation Pipeline**: All transformations go through NAD83(CSRS) as an intermediate step:
-1. Input coordinates → ECEF GRS80 (cartesian)
-2. ECEF GRS80 → NAD83(CSRS) via Helmert transform
-3. Epoch transformation (if needed) using deformation grids
-4. Convert back to geographic coordinates
-5. Vertical datum shift (ellipsoidal ↔ orthometric heights)
-6. Final coordinate type conversion
-
-**HelmertFactory** (`factories.py`): Creates Helmert transformations with predefined parameters for each ITRF realization. Parameters are hardcoded from official sources.
-
-**VerticalGridShiftFactory** (`factories.py`): Handles vertical datum transformations using PROJ grid files (CGG2013, CGG2013A, HT2_2010v70).
-
-### Key Design Patterns
-
-- **Factory Pattern**: Used for creating transformers with predefined parameters
-- **Strategy Pattern**: `_ToNAD83` vs `_FromNAD83` handle forward/inverse transformations
-- **Pipeline Pattern**: Transformations are chained in sequence using pyproj transformers
-
-### Dependencies
-
-- **pyproj**: Core transformation engine and PROJ grid file management
-- **uv**: Dependency management and packaging
-- **pytest**: Testing framework
-- **tox**: Multi-version testing
-- **ruff**: Linting and formatting
-
-## Important Notes
-
-### PROJ Grid Files
-Grid files for Canada must be synchronized before running transformations or tests. This is automatically done in tox but must be run manually during development.
-
-### Coordinate System Validation
-The library enforces compatibility rules between reference frames and vertical datums (e.g., ITRF frames must use GRS80 ellipsoid).
-
-### Testing Strategy
-Tests use parametrized test cases with reference values from official NRCan tools (TRX and GPS-H) to ensure accuracy.
+- The high-level `proj` crate is deliberately not used. It only supports 2D coordinates, and these
+  transforms need z and a time coordinate.
+- The time coordinate carries the source epoch; `+proj=set +v_4=<t_epoch>` updates it after the
+  deformation step.
+- WGS84 uses the ITRF2014 parameters. The WGS84 ellipsoid only matters for UTM coordinates.
+- System libproj must be >= 9.9 (what `proj-sys` 0.28 needs). Otherwise use `--features bundled`
+  (builds PROJ with TIFF support; needs cmake and libtiff).
+- Validation of results: the reference fixture tolerances are 1 mm (or 1e-7° for geographic).

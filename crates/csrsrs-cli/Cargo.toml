@@ -1,0 +1,29 @@
+[package]
+name = "csrsrs-cli"
+description = "Command-line ITRF / NAD83(CSRS) coordinate transformations"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "csrsrs"
+path = "src/main.rs"
+
+[features]
+bundled = ["csrsrs/bundled"]
+network = ["csrsrs/network"]
+
+[dependencies]
+csrsrs.workspace = true
+clap = { version = "4", features = ["derive"] }
+anyhow = "1"
+
+[dev-dependencies]
+assert_cmd = "2"
+predicates = "3"
+
+[lints]
+workspace = true
