@@ -5,10 +5,15 @@
 //! to well under a millimetre, so by default only the georeferencing is
 //! rewritten and pixels are left untouched. For DEMs the height change is
 //! added to every valid pixel.
+//!
+//! When a translation isn't enough (a UTM zone or coordinate type change, a
+//! fit outside `--max-error`, or `--force-warp`), the raster is resampled onto
+//! a new grid; see [`warp`].
 
 mod crs;
 mod raster;
 mod ties;
+mod warp;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -18,7 +23,9 @@ use clap::Parser;
 use csrsrs::{CoordType, CrsSpec, CsrsTransformer, Reference, VerticalDatum};
 use gdal::Dataset;
 
+use crate::raster::Pixels;
 use crate::ties::NorthUp;
+use crate::warp::Resample;
 
 #[derive(Parser, Debug)]
 #[command(version, about, long_about = None)]
@@ -58,9 +65,19 @@ struct Args {
     /// The raster is a DEM: also transform its pixel values (heights)
     #[arg(long)]
     dem: bool,
-    /// Largest allowed departure from a pure translation, in pixels
+    /// Largest allowed departure from a pure translation, in pixels. Beyond it the
+    /// raster is resampled
     #[arg(long, default_value_t = 0.1)]
     max_error: f64,
+    /// Always resample onto a new grid snapped to whole pixels
+    #[arg(long)]
+    force_warp: bool,
+    /// Resampling kernel, when resampling
+    #[arg(long, value_enum, default_value_t = Resample::Bilinear)]
+    resample: Resample,
+    /// Output pixel size when resampling [default: the source pixel size]
+    #[arg(long)]
+    resolution: Option<f64>,
     /// Write a Cloud Optimized GeoTIFF
     #[arg(long)]
     cog: bool,
@@ -167,6 +184,97 @@ fn report(
     }
 }
 
+fn report_warp(args: &Args, map: &warp::Map) {
+    eprintln!(
+        "  method:   resample ({:?}) onto {} x {} px, pixel {} x {}, origin ({}, {})",
+        args.resample, map.width, map.height, map.gt.px, -map.gt.py, map.gt.x0, map.gt.y0
+    );
+    eprintln!(
+        "  mapping:  interpolation error {:.1e} px",
+        map.max_interp_error_px
+    );
+    if args.dem {
+        eprintln!(
+            "  dz:       {:.4} .. {:.4} m (interpolation error {:.1e} m)",
+            map.dz_range.0, map.dz_range.1, map.max_dz_interp_error
+        );
+    }
+}
+
+fn build_transformer(args: &Args, source: CrsSpec, target: CrsSpec) -> Result<CsrsTransformer> {
+    let mut builder = CsrsTransformer::builder(source, target)
+        .epoch_shift_grid(&args.epoch_shift_grid)
+        .network(args.network);
+    for dir in &args.grid_dirs {
+        builder = builder.search_path(dir);
+    }
+    Ok(builder.build()?)
+}
+
+/// How the output will be produced.
+enum Plan {
+    /// Translate the geotransform (pixels unchanged, apart from DEM heights).
+    Shift { grid: ties::TieGrid, fit: ties::Fit },
+    /// Resample onto a new grid.
+    Warp(warp::Map),
+}
+
+/// Try a pure translation (within one coordinate type); fall back to
+/// resampling when it doesn't fit or isn't wanted. Prints the report.
+fn plan(
+    args: &Args,
+    gt: &NorthUp,
+    (width, height): (usize, usize),
+    source: CrsSpec,
+    target: CrsSpec,
+    transformer: &CsrsTransformer,
+) -> Result<Plan> {
+    let (s_coords, t_coords) = (source.coords, target.coords);
+    let quiet = args.quiet && !args.dry_run;
+    let pixel = gt.px.abs().min(gt.py.abs());
+    let wants_warp = args.force_warp || args.resolution.is_some();
+
+    if t_coords == s_coords {
+        let (grid, fit) = ties::fit(gt, width, height, transformer)?;
+        if !quiet {
+            report(args, transformer, &fit, (width, height), pixel, s_coords);
+        }
+        let residual_px = fit.max_residual / pixel;
+        if residual_px <= args.max_error && !wants_warp {
+            if !quiet {
+                eprintln!("  method:   georeference only (pixels unchanged)");
+            }
+            return Ok(Plan::Shift { grid, fit });
+        }
+        if !quiet && !wants_warp {
+            eprintln!(
+                "  the fit departs from a translation by {residual_px:.3} px (limit {} px); \
+                 resampling",
+                args.max_error
+            );
+        }
+    } else if !quiet {
+        eprintln!("ras-trx: {width} x {height} px, {s_coords} → {t_coords}");
+        eprintln!("  pipeline: {}", transformer.pipeline());
+    }
+
+    let (out_gt, ow, oh) = warp::output_grid(
+        gt,
+        (width, height),
+        transformer,
+        // UTM → UTM keeps the source pixel size (both in metres).
+        matches!((s_coords, t_coords), (CoordType::Utm(_), CoordType::Utm(_)))
+            || s_coords == t_coords,
+        args.resolution,
+    )?;
+    let inverse = build_transformer(args, target, source)?;
+    let map = warp::build_map(out_gt, (ow, oh), gt, &inverse)?;
+    if !quiet {
+        report_warp(args, &map);
+    }
+    Ok(Plan::Warp(map))
+}
+
 fn run(args: &Args) -> Result<()> {
     if args.output.is_none() && !args.dry_run {
         bail!("an output path is required (or pass --dry-run)");
@@ -184,12 +292,6 @@ fn run(args: &Args) -> Result<()> {
     if matches!(s_coords, CoordType::Cart) || matches!(t_coords, CoordType::Cart) {
         bail!("rasters must be in geog or utm coordinates");
     }
-    if t_coords != s_coords {
-        bail!(
-            "changing coordinate type ({s_coords} → {t_coords}) needs resampling, which \
-             ras-trx doesn't do yet; use the same zone and reproject afterwards with gdalwarp"
-        );
-    }
     let source = CrsSpec::new(args.s_ref, s_coords, args.s_epoch).vd(args.s_vd);
     let target =
         CrsSpec::new(args.t_ref, t_coords, args.t_epoch.unwrap_or(args.s_epoch)).vd(args.t_vd);
@@ -199,33 +301,33 @@ fn run(args: &Args) -> Result<()> {
     if args.dem {
         raster::check_dem_bands(&src)?;
     }
+    if args.resolution.is_some_and(|r| r.is_nan() || r <= 0.0) {
+        bail!("--resolution must be positive");
+    }
 
-    let mut builder = CsrsTransformer::builder(source, target)
-        .epoch_shift_grid(&args.epoch_shift_grid)
-        .network(args.network);
-    for dir in &args.grid_dirs {
-        builder = builder.search_path(dir);
-    }
-    let transformer = builder.build()?;
-    let (grid, fit) = ties::fit(&gt, width, height, &transformer)?;
-
-    let pixel = gt.px.abs().min(gt.py.abs());
-    let residual_px = fit.max_residual / pixel;
-    if !args.quiet || args.dry_run {
-        report(args, &transformer, &fit, (width, height), pixel, s_coords);
-    }
-    if residual_px > args.max_error {
-        bail!(
-            "the transformation departs from a pure translation by {residual_px:.3} px \
-             (limit {} px). Resampling isn't supported yet; split the raster or raise \
-             --max-error",
-            args.max_error
-        );
-    }
+    let transformer = build_transformer(args, source, target)?;
+    let plan = plan(args, &gt, (width, height), source, target, &transformer)?;
     if args.dry_run {
         eprintln!("  dry run: nothing written");
         return Ok(());
     }
+
+    let (geo_transform, pixels) = match &plan {
+        Plan::Shift { grid, fit } => (
+            gt.translated(fit.dx, fit.dy),
+            Pixels::Shift {
+                dz: args.dem.then_some(grid),
+            },
+        ),
+        Plan::Warp(map) => (
+            map.gt,
+            Pixels::Warp {
+                map,
+                resample: args.resample,
+                dem: args.dem,
+            },
+        ),
+    };
 
     let srs = crs::build(&target, args.dem)?;
     let metadata = vec![
@@ -246,9 +348,9 @@ fn run(args: &Args) -> Result<()> {
         &args.input,
         &raster::Output {
             path: output,
-            geo_transform: gt.translated(fit.dx, fit.dy),
+            geo_transform,
             srs: &srs,
-            dz: args.dem.then_some(&grid),
+            pixels,
             cog: args.cog,
             metadata,
         },

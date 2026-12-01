@@ -2,7 +2,8 @@
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss,
     clippy::cast_sign_loss,
-    clippy::float_cmp
+    clippy::float_cmp,
+    clippy::naive_bytecount
 )]
 
 use std::path::{Path, PathBuf};
@@ -251,4 +252,110 @@ fn dry_run_writes_nothing() {
     let out = String::from_utf8_lossy(&out);
     assert!(out.contains("shift:") && out.contains("dry run"), "{out}");
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+}
+
+/// Continuous source pixel coordinates of a ground position.
+fn to_pixel(gt: &[f64; 6], x: f64, y: f64) -> (f64, f64) {
+    ((x - gt[0]) / gt[1], (y - gt[3]) / gt[5])
+}
+
+#[test]
+fn zone_change_resamples_sloped_dem() {
+    let dir = tempfile::tempdir().unwrap();
+    let (input, output) = (dir.path().join("dem.tif"), dir.path().join("z9.tif"));
+    let (w, h, px) = (300, 200, 0.5);
+    // A plane in pixel space: bilinear resampling reproduces it exactly.
+    let plane = |c: f64, r: f64| 50.0 + 0.1 * c - 0.05 * r;
+    make_raster::<f32>(&input, (w, h), px, 1, Some(NODATA), |c, r| {
+        plane(c as f64, r as f64) as f32
+    });
+
+    ras_trx()
+        .arg(&input)
+        .arg(&output)
+        .args(NAD_TO_WGS)
+        .args(["0.1", "--dem", "--s-vd", "cgg2013a", "--t-vd", "wgs84"])
+        .args(["--t-coords", "utm9"])
+        .assert()
+        .success();
+
+    let out = Dataset::open(&output).unwrap();
+    assert_eq!(out.spatial_ref().unwrap().auth_code().unwrap(), 32609);
+    let gt = out.geo_transform().unwrap();
+    assert_eq!((gt[1], gt[5]), (px, -px), "UTM → UTM keeps the pixel size");
+    let (ow, _) = out.raster_size();
+    let values = read_band(&output, 1);
+
+    let source =
+        CrsSpec::new(Reference::Nad83Csrs, CoordType::Utm(10), 2010.0).vd(VerticalDatum::Cgg2013a);
+    let target = CrsSpec::new(Reference::Wgs84, CoordType::Utm(9), 2024.5).vd(VerticalDatum::Wgs84);
+    let inverse = transformer(target, source);
+    let src_gt = [ORIGIN.0, px, 0.0, ORIGIN.1, 0.0, -px];
+
+    let mut checked = 0;
+    for (c, r) in [(40, 30), (150, 100), (250, 170), (100, 160)] {
+        let (cc, rr) = (c as f64 + 0.5, r as f64 + 0.5);
+        let mut p = [[gt[0] + cc * gt[1], gt[3] + rr * gt[5], 0.0]];
+        inverse.transform(&mut p).unwrap();
+        let (sc, sr) = to_pixel(&src_gt, p[0][0], p[0][1]);
+        if sc < 1.0 || sr < 1.0 || sc > w as f64 - 1.0 || sr > h as f64 - 1.0 {
+            continue;
+        }
+        // Source height at that point, minus the inverse height change.
+        let want = plane(sc - 0.5, sr - 0.5) - p[0][2];
+        let got = values[r * ow + c];
+        assert!((got - want).abs() < 1e-3, "({c},{r}): {got} vs {want}");
+        checked += 1;
+    }
+    assert!(checked >= 3, "only {checked} pixels checked");
+    // The rotated outline leaves nodata in the corners of the output grid.
+    assert_eq!(values[0], NODATA);
+}
+
+#[test]
+fn falls_back_to_resampling_and_masks_images_without_nodata() {
+    let dir = tempfile::tempdir().unwrap();
+    let (input, output) = (dir.path().join("img.tif"), dir.path().join("out.tif"));
+    make_raster::<u8>(&input, (100, 80), 1.0, 3, None, |c, r| {
+        ((c + r) % 200 + 20) as u8
+    });
+    ras_trx()
+        .arg(&input)
+        .arg(&output)
+        .args(NAD_TO_WGS)
+        // An impossible fit limit forces the resampling fallback.
+        .args(["1e-12", "--resample", "nearest"])
+        .assert()
+        .success();
+
+    let ds = Dataset::open(&output).unwrap();
+    let gt = ds.geo_transform().unwrap();
+    // Snapped to whole pixels.
+    assert_eq!(gt[0], gt[0].round());
+    assert_eq!(gt[3], gt[3].round());
+    let band = ds.rasterband(1).unwrap();
+    assert!(band.mask_flags().unwrap().is_per_dataset());
+    let mask: Vec<u8> = band
+        .open_mask_band()
+        .unwrap()
+        .read_as::<u8>((0, 0), band.size(), band.size(), None)
+        .unwrap()
+        .data()
+        .to_vec();
+    let valid = mask.iter().filter(|&&m| m == 255).count();
+    let invalid = mask.iter().filter(|&&m| m == 0).count();
+    assert_eq!(valid + invalid, mask.len());
+    // ~1.4 m shift on a 1 m grid: one extra column, all of it outside.
+    assert!(
+        invalid > 0 && valid >= 100 * 80 - 200,
+        "{valid} valid, {invalid} invalid"
+    );
+    // Nearest resampling only produces source values.
+    let values = read_band(&output, 1);
+    assert!(
+        values
+            .iter()
+            .zip(&mask)
+            .all(|(&v, &m)| m == 0 || (20.0..220.0).contains(&v))
+    );
 }

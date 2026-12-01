@@ -200,8 +200,14 @@ impl TieGrid {
     /// Bilinearly interpolated dz from precomputed column and row weights.
     #[must_use]
     pub fn dz_at(&self, c: AxisWeight, r: AxisWeight) -> f64 {
+        self.interp(&self.dz, c, r)
+    }
+
+    /// Bilinearly interpolate any per-node field (same layout as `dz`).
+    #[must_use]
+    pub fn interp(&self, field: &[f64], c: AxisWeight, r: AxisWeight) -> f64 {
         let nc = self.cols.len();
-        let at = |ri: usize, ci: usize| self.dz[ri * nc + ci];
+        let at = |ri: usize, ci: usize| field[ri * nc + ci];
         let c1 = (c.i + 1).min(nc - 1);
         let r1 = (r.i + 1).min(self.rows.len() - 1);
         let top = at(r.i, c.i) * (1.0 - c.t) + at(r.i, c1) * c.t;
@@ -212,7 +218,17 @@ impl TieGrid {
     /// dz at an arbitrary pixel-centre coordinate (slow path, for checks).
     #[must_use]
     pub fn dz_at_pixel(&self, col: f64, row: f64) -> f64 {
-        self.dz_at(weight_at(&self.cols, col), weight_at(&self.rows, row))
+        self.interp_at_pixel(&self.dz, col, row)
+    }
+
+    /// Any per-node field at an arbitrary pixel-centre coordinate.
+    #[must_use]
+    pub fn interp_at_pixel(&self, field: &[f64], col: f64, row: f64) -> f64 {
+        self.interp(
+            field,
+            weight_at(&self.cols, col),
+            weight_at(&self.rows, row),
+        )
     }
 }
 

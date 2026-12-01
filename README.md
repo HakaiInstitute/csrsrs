@@ -126,8 +126,21 @@ only). The output CRS carries the target epoch, and the source and target specs
 and the PROJ pipeline are stored as `CSRSRS_*` metadata. Use `--dry-run` to see
 the shift and fit without writing anything.
 
-Not supported yet: changing UTM zone or coordinate type (which needs resampling),
-and rotated geotransforms.
+When a translation isn't enough (a change of UTM zone or coordinate type, a fit
+outside `--max-error`, or `--force-warp`), the raster is resampled onto a new grid
+snapped to whole pixels: `--resample nearest|bilinear|cubic` (default bilinear),
+and `--resolution` sets the pixel size (default: the source's). A tie grid in
+output space is transformed back to the source with csrsrs, so the mapping is
+exact to about 1e-5 px. Nodata, alpha bands and masks are respected; images with
+neither nodata nor alpha get an output mask band.
+
+```bash
+# Move a DEM from UTM zone 10 to zone 9 while changing frames
+ras-trx dem.tif dem_z9.tif --dem --t-coords utm9 \
+  --s-ref nad83csrs --s-epoch 2010 --s-vd cgg2013a --t-ref wgs84 --t-epoch 2024.5 --t-vd wgs84
+```
+
+Rotated geotransforms are not supported.
 
 ## Rust
 

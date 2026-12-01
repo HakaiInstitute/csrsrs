@@ -4,8 +4,11 @@
 //! tags are rewritten, so pixels (and their compression) are untouched. Other
 //! formats are converted to GeoTIFF with `CreateCopy`. For DEMs the height
 //! change is then added to every valid pixel in place.
+//!
+//! When resampling is needed, a new GeoTIFF is created on the output grid and
+//! filled by [`warp::run`].
 
-use std::ffi::OsString;
+use std::ffi::{CString, OsString};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -15,20 +18,52 @@ use gdal::spatial_ref::SpatialRef;
 use gdal::{Dataset, DatasetOptions, DriverManager, GdalOpenFlags, Metadata};
 
 use crate::ties::{NorthUp, TieGrid, axis_weights};
+use crate::warp::{self, Fill, Map, Resample};
 
 /// Sidecar files GDAL may keep next to a raster.
 const SIDECARS: [&str; 3] = [".ovr", ".msk", ".aux.xml"];
+
+/// How the output pixels are produced.
+pub enum Pixels<'a> {
+    /// Keep the source pixels; for DEMs, add the height-change surface.
+    Shift { dz: Option<&'a TieGrid> },
+    /// Resample onto the map's output grid.
+    Warp {
+        map: &'a Map,
+        resample: Resample,
+        dem: bool,
+    },
+}
 
 /// Everything needed to write the output.
 pub struct Output<'a> {
     pub path: &'a Path,
     pub geo_transform: NorthUp,
     pub srs: &'a SpatialRef,
-    /// Height-change surface to add to every band (DEMs only).
-    pub dz: Option<&'a TieGrid>,
+    pub pixels: Pixels<'a>,
     pub cog: bool,
     /// Dataset metadata items (default domain).
     pub metadata: Vec<(String, String)>,
+}
+
+impl Output<'_> {
+    fn dem(&self) -> bool {
+        match self.pixels {
+            Pixels::Shift { dz } => dz.is_some(),
+            Pixels::Warp { dem, .. } => dem,
+        }
+    }
+}
+
+/// The source's compression codec, normalized to a GDAL `COMPRESS` value.
+/// GDAL reports YCbCr-encoded JPEG as "YCbCr JPEG".
+fn source_compression(ds: &Dataset) -> Option<&'static str> {
+    let c = ds
+        .metadata_item("COMPRESSION", "IMAGE_STRUCTURE")?
+        .to_ascii_uppercase();
+    ["JPEG", "WEBP", "LZW", "ZSTD", "LERC", "DEFLATE"]
+        .into_iter()
+        .find(|k| c.split_whitespace().any(|w| w == *k))
 }
 
 fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
@@ -84,11 +119,18 @@ pub fn write(src: &Dataset, input: &Path, out: &Output<'_>) -> Result<()> {
     };
     remove_with_sidecars(&gtiff_path)?;
 
-    copy_as_gtiff(src, input, &gtiff_path, out.dz.is_none())?;
-    let result = update_in_place(&gtiff_path, out).and_then(|()| {
+    let compression = source_compression(src);
+    let written = match out.pixels {
+        Pixels::Shift { dz } => copy_as_gtiff(src, input, &gtiff_path, dz.is_none())
+            .and_then(|()| update_in_place(&gtiff_path, out, dz)),
+        Pixels::Warp { map, resample, dem } => {
+            write_warped(src, &gtiff_path, out, map, resample, dem, compression)
+        }
+    };
+    let result = written.and_then(|()| {
         if out.cog {
             remove_with_sidecars(out.path)?;
-            write_cog(&gtiff_path, out.path, out.dz.is_some())
+            write_cog(&gtiff_path, out.path, out.dem(), compression)
         } else {
             Ok(())
         }
@@ -146,7 +188,96 @@ fn make_writable(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn update_in_place(path: &Path, out: &Output<'_>) -> Result<()> {
+/// Create a tiled GeoTIFF with the source's band count and type.
+fn create_gtiff(
+    src: &Dataset,
+    path: &Path,
+    (w, h): (usize, usize),
+    compression: Option<&str>,
+) -> Result<Dataset> {
+    let bands = src.raster_count();
+    let dtype = src.rasterband(1)?.band_type();
+    let mut opts = RasterCreationOptions::new();
+    opts.add_name_value("TILED", "YES")?;
+    opts.add_name_value("BLOCKXSIZE", &warp::WINDOW.to_string())?;
+    opts.add_name_value("BLOCKYSIZE", &warp::WINDOW.to_string())?;
+    opts.add_name_value("BIGTIFF", "IF_SAFER")?;
+    // JPEG only for plain 8-bit RGB (no alpha, which JPEG would make lossy);
+    // otherwise lossless DEFLATE.
+    if compression == Some("JPEG") && bands == 3 && dtype == GdalDataType::UInt8 {
+        opts.add_name_value("COMPRESS", "JPEG")?;
+        opts.add_name_value("PHOTOMETRIC", "YCBCR")?;
+        opts.add_name_value("JPEG_QUALITY", "90")?;
+    } else {
+        opts.add_name_value("COMPRESS", "DEFLATE")?;
+        let predictor = if dtype.is_floating() { "3" } else { "2" };
+        opts.add_name_value("PREDICTOR", predictor)?;
+    }
+    if bands > 1 {
+        opts.add_name_value("INTERLEAVE", "PIXEL")?;
+    }
+    let driver = DriverManager::get_driver_by_name("GTiff")?;
+    macro_rules! create {
+        ($($v:ident => $t:ty),*) => {
+            match dtype {
+                $(GdalDataType::$v => {
+                    driver.create_with_band_type_with_options::<$t, _>(path, w, h, bands, &opts)?
+                })*
+                other => bail!("unsupported band type {}", other.name()),
+            }
+        };
+    }
+    Ok(create!(
+        UInt8 => u8, Int8 => i8, UInt16 => u16, Int16 => i16, UInt32 => u32,
+        Int32 => i32, UInt64 => u64, Int64 => i64, Float32 => f32, Float64 => f64
+    ))
+}
+
+/// Resample `src` onto the map's grid in a new GeoTIFF at `path`.
+fn write_warped(
+    src: &Dataset,
+    path: &Path,
+    out: &Output<'_>,
+    map: &Map,
+    resample: Resample,
+    dem: bool,
+    compression: Option<&str>,
+) -> Result<()> {
+    let fill = warp::fill_mode(src)?;
+    let mut ds = create_gtiff(src, path, (map.width, map.height), compression)?;
+    for item in src.metadata().filter(|m| m.domain.is_empty()) {
+        ds.set_metadata_item(&item.key, &item.value, "")?;
+    }
+    for b in 1..=src.raster_count() {
+        let sband = src.rasterband(b)?;
+        let mut dband = ds.rasterband(b)?;
+        dband.set_no_data_value(sband.no_data_value())?;
+        dband.set_color_interpretation(sband.color_interpretation())?;
+        let unit = CString::new(sband.unit())?;
+        // SAFETY: valid band handle and C string.
+        unsafe { gdal_sys::GDALSetRasterUnitType(dband.c_rasterband(), unit.as_ptr()) };
+    }
+    if fill == Fill::Mask {
+        ds.rasterband(1)?.create_mask_band(true)?;
+    }
+    ds.set_geo_transform(&out.geo_transform.to_gdal())?;
+    ds.set_spatial_ref(out.srs)?;
+    for (k, v) in &out.metadata {
+        ds.set_metadata_item(k, v, "")?;
+    }
+    warp::run(src, &ds, map, resample, dem, fill)?;
+    // COG output builds its own overviews.
+    if !out.cog {
+        let levels = overview_levels(src)?;
+        if !levels.is_empty() {
+            ds.build_overviews("AVERAGE", &levels, &[])?;
+        }
+    }
+    ds.close()?;
+    Ok(())
+}
+
+fn update_in_place(path: &Path, out: &Output<'_>, dz: Option<&TieGrid>) -> Result<()> {
     let mut ds = Dataset::open_ex(
         path,
         DatasetOptions {
@@ -160,7 +291,7 @@ fn update_in_place(path: &Path, out: &Output<'_>) -> Result<()> {
     for (k, v) in &out.metadata {
         ds.set_metadata_item(k, v, "")?;
     }
-    if let Some(grid) = out.dz {
+    if let Some(grid) = dz {
         apply_dz(&ds, grid)?;
         rebuild_overviews(&mut ds)?;
     }
@@ -205,36 +336,33 @@ fn apply_dz(ds: &Dataset, grid: &TieGrid) -> Result<()> {
     Ok(())
 }
 
+/// Overview decimation factors of a dataset (from band 1).
+fn overview_levels(ds: &Dataset) -> Result<Vec<i32>> {
+    let band = ds.rasterband(1)?;
+    let w = band.x_size();
+    let mut levels = Vec::new();
+    for i in 0..usize::try_from(band.overview_count()?)? {
+        let ov_w = band.overview(i)?.x_size().max(1);
+        levels.push(i32::try_from(w.div_ceil(ov_w))?);
+    }
+    Ok(levels)
+}
+
 /// Regenerate existing internal overviews from the changed pixels.
 fn rebuild_overviews(ds: &mut Dataset) -> Result<()> {
-    let mut levels = Vec::new();
-    {
-        let band = ds.rasterband(1)?;
-        let w = band.x_size();
-        for i in 0..usize::try_from(band.overview_count()?)? {
-            let ov_w = band.overview(i)?.x_size().max(1);
-            levels.push(i32::try_from(w.div_ceil(ov_w))?);
-        }
-    }
+    let levels = overview_levels(ds)?;
     if !levels.is_empty() {
         ds.build_overviews("AVERAGE", &levels, &[])?;
     }
     Ok(())
 }
 
-fn write_cog(src_path: &Path, dst: &Path, dem: bool) -> Result<()> {
+fn write_cog(src_path: &Path, dst: &Path, dem: bool, compression: Option<&str>) -> Result<()> {
     let src = Dataset::open(src_path)?;
-    let compression = src
-        .metadata_item("COMPRESSION", "IMAGE_STRUCTURE")
-        .unwrap_or_default()
-        .to_ascii_uppercase();
     let first_type = src.rasterband(1)?.band_type();
     let mut opts = RasterCreationOptions::new();
-    // Keep the source codec; GDAL reports YCbCr-encoded JPEG as "YCbCr JPEG".
-    let compress = ["JPEG", "WEBP", "LZW", "ZSTD", "LERC", "DEFLATE"]
-        .into_iter()
-        .find(|c| compression.split_whitespace().any(|w| w == *c))
-        .unwrap_or("DEFLATE");
+    // Keep the original source codec.
+    let compress = compression.unwrap_or("DEFLATE");
     opts.add_name_value("COMPRESS", compress)?;
     if matches!(compress, "DEFLATE" | "LZW" | "ZSTD") {
         opts.add_name_value("PREDICTOR", "YES")?;
