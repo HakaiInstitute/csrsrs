@@ -35,6 +35,8 @@ CLI and PyO3 bindings (the `csrsrs` PyPI package) sit on top of it.
 - Python: `uv sync --extra test --extra dev`, then `uv run pytest`
 - Rebuild the Python extension after Rust changes: `uv sync --reinstall-package csrsrs`
 - Python lint: `uv run ruff check python tests`
+- Release to PyPI + crates.io: pushing a version tag publishes. Follow the `/publish` skill
+  (`.claude/skills/publish/SKILL.md`).
 - ras-trx needs a GDAL linked against PROJ >= 9.9 (e.g. Homebrew) and libclang (bindgen). It cannot be
   built with `--features csrsrs/bundled` (two PROJs in one process). Without GDAL, use
   `cargo test --workspace --exclude ras-trx`.
