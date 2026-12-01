@@ -8,7 +8,7 @@ edition = "2024"
 rust-version = "1.88"
 license = "MIT"
 authors = ["Taylor Denouden <taylor.denouden@hakai.org>"]
-repository = "https://github.com/tayden/csrsrs"
+repository = "https://github.com/HakaiInstitute/csrsrs"
 
 [workspace.dependencies]
 csrsrs = { path = "crates/csrsrs" }

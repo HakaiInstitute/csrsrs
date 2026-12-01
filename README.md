@@ -1,6 +1,6 @@
 # CSRSRS
 
-[![tests](https://github.com/tayden/csrsrs/actions/workflows/tests.yml/badge.svg)](https://github.com/tayden/csrsrs/actions/workflows/tests.yml)
+[![tests](https://github.com/HakaiInstitute/csrsrs/actions/workflows/tests.yml/badge.svg)](https://github.com/HakaiInstitute/csrsrs/actions/workflows/tests.yml)
 
 *ITRF/NAD83(CSRS) coordinate transforms in Rust and Python, built on PROJ.*
 
