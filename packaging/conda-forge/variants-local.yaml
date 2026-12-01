@@ -1,0 +1,14 @@
+# Local builds only: stands in for conda-forge's global pinning, which its CI supplies.
+# Don't submit this file to staged-recipes.
+c_stdlib:
+  - if: osx
+    then: macosx_deployment_target
+  - if: linux
+    then: sysroot
+c_stdlib_version:
+  - if: osx and arm64
+    then: "11.0"
+  - if: osx and x86_64
+    then: "10.13"
+  - if: linux
+    then: "2.17"
