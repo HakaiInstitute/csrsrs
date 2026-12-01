@@ -28,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu]  # macos dropped for now: runner queue times are long
+        os: [ubuntu, macos, windows]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -87,8 +87,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu]  # macos dropped for now: runner queue times are long
+        os: [ubuntu]
         py: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+        # macOS and Windows runners are slower to get, so only test the oldest and
+        # newest supported Pythons there.
+        include:
+          - { os: macos, py: "3.11" }
+          - { os: macos, py: "3.15" }
+          - { os: windows, py: "3.11" }
+          - { os: windows, py: "3.15" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

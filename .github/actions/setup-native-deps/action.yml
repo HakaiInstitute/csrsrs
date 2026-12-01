@@ -9,3 +9,20 @@ runs:
     - if: runner.os == 'macOS'
       shell: bash
       run: brew install cmake libtiff pkg-config || true
+    # Windows: static libtiff (deflate only, so zlib is its one dependency) from the
+    # runner's vcpkg. Static avoids shipping tiff.dll next to test binaries and the
+    # Python extension. proj-sys links `tiff` but not zlib, so add zlib by hand.
+    # PROJ's CMake build also needs sqlite3.exe to generate proj.db.
+    - if: runner.os == 'Windows'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/AppData/Local/vcpkg/archives
+        key: vcpkg-tiff-sqlite3-v1-${{ runner.os }}
+    - if: runner.os == 'Windows'
+      shell: bash
+      run: |
+        "$VCPKG_INSTALLATION_ROOT/vcpkg" install "tiff[core,zip]:x64-windows-static-md" "sqlite3[tool]:x64-windows-static-md"
+        prefix="$(cygpath -m "$VCPKG_INSTALLATION_ROOT")/installed/x64-windows-static-md"
+        echo "CMAKE_PREFIX_PATH=$prefix" >> "$GITHUB_ENV"
+        echo "RUSTFLAGS=-L native=$prefix/lib -l zlib" >> "$GITHUB_ENV"
+        cygpath -w "$prefix/tools/sqlite3" >> "$GITHUB_PATH"

@@ -8,6 +8,7 @@ runs:
         path: |
           ~/.local/share/proj
           ~/Library/Application Support/proj
+          ~/AppData/Local/proj
         key: proj-grids-v1-${{ runner.os }}-${{ hashFiles('scripts/fetch-grids.sh') }}
     - shell: bash
       run: scripts/fetch-grids.sh
