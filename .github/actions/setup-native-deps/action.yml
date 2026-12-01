@@ -29,5 +29,9 @@ runs:
         "$VCPKG_INSTALLATION_ROOT/vcpkg" install "tiff[core,zip]:x64-windows-static-md" "sqlite3[tool]:x64-windows-static-md"
         prefix="$(cygpath -m "$VCPKG_INSTALLATION_ROOT")/installed/x64-windows-static-md"
         echo "CMAKE_PREFIX_PATH=$prefix" >> "$GITHUB_ENV"
-        echo "RUSTFLAGS=-L native=$prefix/lib -l zlib" >> "$GITHUB_ENV"
+        ls "$prefix/lib"
+        # zlib's static lib name varies by version (zlib.lib, zs.lib); take it from zlib.pc.
+        zlib="$(sed -n 's/^Libs:.*-l\([^ ]*\).*/\1/p' "$prefix/lib/pkgconfig/zlib.pc")"
+        test -f "$prefix/lib/$zlib.lib"
+        echo "RUSTFLAGS=-L native=$prefix/lib -l $zlib" >> "$GITHUB_ENV"
         cygpath -w "$prefix/tools/sqlite3" >> "$GITHUB_PATH"
