@@ -38,8 +38,8 @@ jobs:
           toolchain: stable
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - uses: ./.github/actions/setup-native-deps
-      - uses: ./.github/actions/grids
+      - uses: $/.github/actions/setup-native-deps
+      - uses: $/.github/actions/grids
 
       - run: cargo fmt --all --check
       # ras-trx links GDAL, which would clash with a bundled PROJ; it has its own job.
@@ -74,7 +74,7 @@ jobs:
           environment-name: gdal
           create-args: -c conda-forge libgdal-core>=3.13 proj>=9.9 pkg-config
           cache-environment: true
-      - uses: ./.github/actions/grids
+      - uses: $/.github/actions/grids
       - run: echo "LD_LIBRARY_PATH=$CONDA_PREFIX/lib" >> "$GITHUB_ENV"
       - run: cargo clippy --locked -p ras-trx --all-targets -- -D warnings
       - run: cargo test --locked -p ras-trx
@@ -97,8 +97,8 @@ jobs:
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - uses: ./.github/actions/setup-native-deps
-      - uses: ./.github/actions/grids
+      - uses: $/.github/actions/setup-native-deps
+      - uses: $/.github/actions/grids
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
           enable-cache: true

@@ -34,7 +34,7 @@ jobs:
       - name: Set version from tag
         shell: bash
         run: V="${GITHUB_REF_NAME#v}" perl -pi -e 's/^version = ".*"/version = "$ENV{V}"/ if /^version = / && !$done++' Cargo.toml
-      - uses: ./.github/actions/setup-native-deps
+      - uses: $/.github/actions/setup-native-deps
         if: runner.os == 'macOS'
       - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
