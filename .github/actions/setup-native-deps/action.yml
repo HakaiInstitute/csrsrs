@@ -13,15 +13,19 @@ runs:
     # runner's vcpkg. Static avoids shipping tiff.dll next to test binaries and the
     # Python extension. proj-sys links `tiff` but not zlib, so add zlib by hand.
     # PROJ's CMake build also needs sqlite3.exe to generate proj.db.
+    # Cargo's built-in git can't check out the gdal git dependency's submodule (a test
+    # file path exceeds MAX_PATH), so fetch with the git CLI and enable long paths.
     - if: runner.os == 'Windows'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/AppData/Local/vcpkg/archives
         key: vcpkg-tiff-sqlite3-v1-${{ runner.os }}
-    # The env/path writes below hold fixed vcpkg paths only, nothing attacker-controlled.
+    # The env/path writes below hold fixed values and vcpkg paths only, nothing attacker-controlled.
     - if: runner.os == 'Windows'
       shell: bash
       run: | # zizmor: ignore[github-env]
+        git config --global core.longpaths true
+        echo "CARGO_NET_GIT_FETCH_WITH_CLI=true" >> "$GITHUB_ENV"
         "$VCPKG_INSTALLATION_ROOT/vcpkg" install "tiff[core,zip]:x64-windows-static-md" "sqlite3[tool]:x64-windows-static-md"
         prefix="$(cygpath -m "$VCPKG_INSTALLATION_ROOT")/installed/x64-windows-static-md"
         echo "CMAKE_PREFIX_PATH=$prefix" >> "$GITHUB_ENV"
