@@ -63,7 +63,12 @@ jobs:
           "CMAKE_PREFIX_PATH=$root" >> $env:GITHUB_ENV
           "RUSTFLAGS=-L native=$root\lib" >> $env:GITHUB_ENV
           "VCPKG_BIN=$root\bin" >> $env:GITHUB_ENV
-          "$root\tools\sqlite3" >> $env:GITHUB_PATH
+          # Locate sqlite3.exe rather than assume vcpkg's tool layout.
+          $sqlite = Get-ChildItem $root -Recurse -Filter sqlite3.exe | Select-Object -First 1
+          if (-not $sqlite) { throw "sqlite3.exe not found under $root" }
+          Write-Host "sqlite3: $($sqlite.FullName)"
+          "CMAKE_PROGRAM_PATH=$($sqlite.DirectoryName)" >> $env:GITHUB_ENV
+          $sqlite.DirectoryName >> $env:GITHUB_PATH
       - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
           target: ${{ matrix.target }}
