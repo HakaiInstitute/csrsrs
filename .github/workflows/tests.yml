@@ -55,6 +55,6 @@ jobs:
           enable-cache: true
           python-version: ${{ matrix.py }}
       - run: uv sync --extra test
-      - run: uv run ruff check python tests
+      - run: uv run --with "ruff>=0.6.2" ruff check python tests
         if: matrix.py == '3.13'
       - run: uv run pytest
