@@ -1,0 +1,50 @@
+name: Publish crates
+
+on:
+  push:
+    branches-ignore:
+      - '**'
+    # vX.Y.Z releases; vX.Y.Z-{alpha,beta,rc}.N prereleases (see scripts/set-version.sh)
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-alpha.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+'
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: publish to crates.io
+    runs-on: ubuntu-latest
+    # Trusted Publishing: crates.io trusts OIDC tokens from this workflow file + environment.
+    environment:
+      name: crates-io
+      url: https://crates.io/crates/csrsrs
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      # cmake + libtiff: `cargo publish` verifies by building, and proj-sys falls
+      # back to building PROJ from source when no system libproj >= 9.9 is found.
+      - uses: $/.github/actions/setup-native-deps
+      - name: Set version from tag
+        shell: bash
+        run: scripts/set-version.sh "${GITHUB_REF_NAME#v}"
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
+      # --allow-dirty: the version was just rewritten from the tag.
+      # Publishes in dependency order (csrsrs, then csrsrs-cli).
+      - run: cargo publish -p csrsrs -p csrsrs-cli --allow-dirty
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
