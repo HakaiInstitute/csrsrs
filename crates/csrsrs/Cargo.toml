@@ -7,6 +7,7 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
+readme.workspace = true
 keywords = ["geodesy", "proj", "nad83", "itrf", "csrs"]
 categories = ["science::geo"]
 
@@ -18,6 +19,11 @@ default = []
 bundled = ["proj-sys/bundled_proj_sqlite", "proj-sys/tiff"]
 # Allow PROJ to fetch missing grid chunks on demand from cdn.proj.org.
 network = ["proj-sys/network"]
+
+[package.metadata.docs.rs]
+# docs.rs has no libproj >= 9.9 and no network; skip building PROJ (proj-sys
+# ships pre-generated bindings, which is all rustdoc needs).
+features = ["proj-sys/nobuild"]
 
 [dependencies]
 proj-sys.workspace = true

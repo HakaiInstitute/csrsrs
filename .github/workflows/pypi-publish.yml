@@ -26,16 +26,28 @@ jobs:
           - { os: ubuntu-latest, target: x86_64, manylinux: "2_28" }
           - { os: ubuntu-24.04-arm, target: aarch64, manylinux: "2_28" }
           - { os: macos-latest, target: aarch64 }
-          - { os: macos-13, target: x86_64 }
+          - { os: windows-latest, target: x64 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Set version from tag
         shell: bash
-        run: V="${GITHUB_REF_NAME#v}" perl -pi -e 's/^version = ".*"/version = "$ENV{V}"/ if /^version = / && !$done++' Cargo.toml
+        run: scripts/set-version.sh "${GITHUB_REF_NAME#v}"
       - uses: $/.github/actions/setup-native-deps
         if: runner.os == 'macOS'
+      # Windows: libtiff from the runner's vcpkg, plus sqlite3.exe, which PROJ's
+      # CMake build needs to generate proj.db.
+      - name: Install libtiff and sqlite3 (vcpkg)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          vcpkg install tiff "sqlite3[tool]" --triplet x64-windows
+          $root = "$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows"
+          "CMAKE_PREFIX_PATH=$root" >> $env:GITHUB_ENV
+          "RUSTFLAGS=-L native=$root\lib" >> $env:GITHUB_ENV
+          "VCPKG_BIN=$root\bin" >> $env:GITHUB_ENV
+          "$root\tools\sqlite3" >> $env:GITHUB_PATH
       - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
           target: ${{ matrix.target }}
@@ -46,6 +58,14 @@ jobs:
       - name: Vendor libtiff into macOS wheel
         if: runner.os == 'macOS'
         run: pipx run delocate delocate-wheel -v dist/*.whl
+      - name: Vendor libtiff DLLs into Windows wheel
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          pipx run delvewheel repair --add-path "$VCPKG_BIN" -w dist/repaired dist/*.whl
+          rm dist/*.whl
+          mv dist/repaired/*.whl dist/
+          rmdir dist/repaired
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wheel-${{ matrix.os }}-${{ matrix.target }}
@@ -62,7 +82,7 @@ jobs:
           persist-credentials: false
       - name: Set version from tag
         shell: bash
-        run: V="${GITHUB_REF_NAME#v}" perl -pi -e 's/^version = ".*"/version = "$ENV{V}"/ if /^version = / && !$done++' Cargo.toml
+        run: scripts/set-version.sh "${GITHUB_REF_NAME#v}"
       - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
           command: sdist
@@ -74,16 +94,17 @@ jobs:
 
   publish:
     name: publish to PyPI
-    permissions: {}
     needs: [wheels, sdist]
     runs-on: ubuntu-latest
+    # Trusted Publishing: PyPI trusts OIDC tokens from this workflow file + environment.
+    environment:
+      name: pypi
+      url: https://pypi.org/p/csrsrs
+    permissions:
+      id-token: write
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
           merge-multiple: true
-      # TODO: switch to Trusted Publishing (needs a trusted publisher configured on
-      # PyPI, then `id-token: write` here and no password).
-      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3 # zizmor: ignore[use-trusted-publishing]
-        with:
-          password: ${{ secrets.PYPI_TOKEN }}
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

@@ -9,9 +9,10 @@ rust-version = "1.88"
 license = "MIT"
 authors = ["Taylor Denouden <taylor.denouden@hakai.org>"]
 repository = "https://github.com/HakaiInstitute/csrsrs"
+readme = "README.md"
 
 [workspace.dependencies]
-csrsrs = { path = "crates/csrsrs" }
+csrsrs = { path = "crates/csrsrs", version = "0.9.0" }
 proj-sys = "0.28"
 thiserror = "2"
 
