@@ -10,6 +10,14 @@ on:
       - 'v[0-9]+.[0-9]+.[0-9]+-alpha.[0-9]+'
       - 'v[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+'
       - 'v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+'
+  # Build-only check (publish is tag-gated) when the release build itself changes.
+  pull_request:
+    branches:
+      - main
+    paths:
+      - .github/workflows/pypi-publish.yml
+      - .github/actions/**
+      - scripts/set-version.sh
 
 permissions: {}
 
@@ -36,32 +44,56 @@ jobs:
         with:
           persist-credentials: false
       - name: Set version from tag
+        if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: scripts/set-version.sh "${GITHUB_REF_NAME#v}"
-      - uses: $/.github/actions/setup-native-deps
+      # macOS: Homebrew's libtiff targets the runner's macOS, which delocate would
+      # copy into the wheel's tag (macosx_26_0). Build one for 11.0 instead.
+      - name: Build libtiff for macOS 11.0
         if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          brew install cmake pkgconf || true
+          prefix="$RUNNER_TEMP/libtiff"
+          MACOSX_DEPLOYMENT_TARGET=11.0 scripts/build-libtiff-macos.sh "$prefix"
+          {
+            echo "MACOSX_DEPLOYMENT_TARGET=11.0"
+            echo "PKG_CONFIG_PATH=$prefix/lib/pkgconfig"
+            echo "CMAKE_PREFIX_PATH=$prefix"
+          } >> "$GITHUB_ENV"
       # Windows: libtiff from the runner's vcpkg, plus sqlite3.exe, which PROJ's
       # CMake build needs to generate proj.db.
       - name: Install libtiff and sqlite3 (vcpkg)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          # ras-trx's gdal git dependency has test-data paths over Windows' 260-char limit;
+          # cargo fetches it for workspace metadata even though the wheel does not use it.
+          git config --global core.longpaths true
           vcpkg install tiff "sqlite3[tool]" --triplet x64-windows
           $root = "$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows"
           "CMAKE_PREFIX_PATH=$root" >> $env:GITHUB_ENV
           "RUSTFLAGS=-L native=$root\lib" >> $env:GITHUB_ENV
           "VCPKG_BIN=$root\bin" >> $env:GITHUB_ENV
-          "$root\tools\sqlite3" >> $env:GITHUB_PATH
+          # Locate sqlite3.exe rather than assume vcpkg's tool layout.
+          $sqlite = Get-ChildItem $root -Recurse -Filter sqlite3.exe | Select-Object -First 1
+          if (-not $sqlite) { throw "sqlite3.exe not found under $root" }
+          Write-Host "sqlite3: $($sqlite.FullName)"
+          "CMAKE_PROGRAM_PATH=$($sqlite.DirectoryName)" >> $env:GITHUB_ENV
+          $sqlite.DirectoryName >> $env:GITHUB_PATH
       - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
           target: ${{ matrix.target }}
           manylinux: ${{ matrix.manylinux || 'auto' }}
           # abi3: one wheel per platform covers Python >= 3.11
           args: --release --features bundled --out dist
-          before-script-linux: dnf install -y cmake libtiff-devel pkgconf-pkg-config
+          before-script-linux: dnf install -y cmake libtiff-devel pkgconf-pkg-config sqlite  # sqlite3 binary: PROJ builds proj.db with it
       - name: Vendor libtiff into macOS wheel
         if: runner.os == 'macOS'
-        run: pipx run delocate delocate-wheel -v dist/*.whl
+        run: |
+          pipx run --spec delocate delocate-wheel -v dist/*.whl
+          # Fail if a bundled library raised the minimum macOS above 11.0.
+          ls dist/*-macosx_11_0_arm64.whl
       - name: Vendor libtiff DLLs into Windows wheel
         if: runner.os == 'Windows'
         shell: bash
@@ -85,6 +117,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Set version from tag
+        if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: scripts/set-version.sh "${GITHUB_REF_NAME#v}"
       - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
@@ -98,6 +131,7 @@ jobs:
 
   publish:
     name: publish to PyPI
+    if: startsWith(github.ref, 'refs/tags/v')
     needs: [wheels, sdist]
     runs-on: ubuntu-latest
     # Trusted Publishing: PyPI trusts OIDC tokens from this workflow file + environment.
