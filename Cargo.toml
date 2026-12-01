@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/csrsrs", "crates/csrsrs-cli", "crates/csrsrs-py"]
+members = ["crates/csrsrs", "crates/csrsrs-cli", "crates/csrsrs-py", "crates/ras-trx"]
 
 [workspace.package]
 version = "0.9.0"

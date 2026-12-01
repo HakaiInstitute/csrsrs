@@ -31,10 +31,27 @@ jobs:
       - uses: ./.github/actions/grids
 
       - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets --features csrsrs/bundled -- -D warnings
-      - run: cargo test --workspace --features csrsrs/bundled
+      # ras-trx links system GDAL, which would clash with a bundled PROJ; it has its own job.
+      - run: cargo clippy --workspace --exclude ras-trx --all-targets --features csrsrs/bundled -- -D warnings
+      - run: cargo test --workspace --exclude ras-trx --features csrsrs/bundled
         env:
           INSTA_UPDATE: "no"
+
+  ras-trx:
+    # Needs a GDAL linked against PROJ >= 9.9. Homebrew ships matching versions;
+    # distro GDAL packages link an older PROJ.
+    name: ras-trx - macos
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: brew install gdal proj pkg-config
+      - uses: ./.github/actions/grids
+      - run: cargo clippy -p ras-trx --all-targets -- -D warnings
+      - run: cargo test -p ras-trx
 
   python:
     name: python ${{ matrix.py }} - ${{ matrix.os }}
