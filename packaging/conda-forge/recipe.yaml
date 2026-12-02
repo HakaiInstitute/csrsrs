@@ -51,8 +51,10 @@ requirements:
     - ${{ compiler('cxx') }}
     - ${{ stdlib('c') }}
     - cargo-bundle-licenses
-    - pkg-config
+    - pkgconf
     - libclang
+    # libclang alone lacks clang's builtin headers (stddef.h); bindgen finds them via clang.
+    - clang
     - git
   host:
     # GDAL and ras-trx must share one PROJ; both come from this prefix.
