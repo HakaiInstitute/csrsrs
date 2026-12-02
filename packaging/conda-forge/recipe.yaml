@@ -7,7 +7,7 @@
 context:
   name: ras-trx
   # Release tag; set by scripts/update-conda-recipe.sh (see the /publish skill).
-  tag: v0.1.0-rc.2
+  tag: v0.1.0
   # Cargo (semver) version, e.g. 0.2.0-rc.1, and its conda spelling, e.g. 0.2.0rc1.
   cargo_version: ${{ tag | replace("v", "") }}
   version: ${{ cargo_version | replace("-alpha.", "a") | replace("-beta.", "b") | replace("-rc.", "rc") }}
@@ -18,7 +18,7 @@ package:
 
 source:
   url: https://github.com/HakaiInstitute/csrsrs/archive/refs/tags/${{ tag }}.tar.gz
-  sha256: 19f32b05b975014fec2aad43bc4e4e6e3485b6c26ab9f393da5ad4821d5443d0
+  sha256: 825de7fc53131cb4eecb62aae236522ee171c6aba007350aad6b65872cac7d4b
 
 build:
   number: 0
