@@ -1,6 +1,6 @@
 ---
 name: publish
-description: Cut a csrsrs release (or alpha/beta/rc prerelease) to PyPI and crates.io by pushing a version tag.
+description: Cut a csrsrs release (or alpha/beta/rc prerelease) to PyPI and crates.io by pushing a version tag, then point the ras-trx conda-forge recipe at it.
 disable-model-invocation: true
 ---
 
@@ -14,6 +14,9 @@ publishing. No version-bump commit and no tokens are involved.
 |---------------------------------------|-------------|-----------------------------------|
 | `.github/workflows/pypi-publish.yml`  | `pypi`      | `csrsrs` wheels + sdist to PyPI   |
 | `.github/workflows/crates-publish.yml`| `crates-io` | `csrsrs`, then `csrsrs-cli`       |
+
+`ras-trx` is not in either: it goes to conda-forge from `packaging/conda-forge/recipe.yaml`, which
+step 6 points at the new tag.
 
 A published version is permanent on both registries: it can never be re-uploaded, even after a yank.
 Treat the tag push as a one-way door.
@@ -54,6 +57,21 @@ Treat the tag push as a one-way door.
    `https://pypi.org/pypi/csrsrs/<pep440-version>/json` and
    `https://crates.io/api/v1/crates/csrsrs-cli/<version>` return 200 (crates.io wants a
    `User-Agent` header). Report both URLs to the user.
+
+6. **Point the conda-forge recipe at the new tag.** `packaging/conda-forge/recipe.yaml` builds
+   `ras-trx` from the tag's GitHub tarball, so its `tag` and `sha256` must follow each release.
+   On a branch from `origin/main`:
+   ```bash
+   git switch -c release/conda-vX.Y.Z origin/main
+   scripts/update-conda-recipe.sh vX.Y.Z
+   git commit -am "conda recipe: vX.Y.Z"
+   ```
+   Then push and open a PR. The recipe stamps the version into `Cargo.toml` at build time (as the
+   release workflows do), so nothing else needs editing.
+
+   Done when: the PR is open, and its diff changes only `tag` and `sha256` in the recipe. Once the
+   `conda-forge/ras-trx-feedstock` exists, also tell the user to expect (and merge) the
+   conda-forge bot's update PR there for `vX.Y.Z` releases. The bot skips prereleases.
 
 ## When a run fails
 

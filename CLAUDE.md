@@ -25,6 +25,8 @@ CLI and PyO3 bindings (the `csrsrs` PyPI package) sit on top of it.
 - `crates/csrsrs-py`: PyO3 module `csrsrs._csrsrs`. Its Python API matches the old pure-Python `csrspy` package (only the import name changed).
 - `python/csrsrs`: pure-Python parts (enums, utils, `.pyi` stubs)
 - `tests/fixtures/trx_cases.toml`: TRX/GPS-H reference cases used by **both** Rust and Python tests
+- `packaging/conda-forge`: conda-forge recipe for `ras-trx` (the binary is not on PyPI or crates.io).
+  `/publish` updates its tag; build locally with the command in its header.
 
 ## Commands
 

@@ -9,13 +9,18 @@
 #   X.Y.Z-rc.N       prerelease  (PyPI: X.Y.ZrcN)
 # These are semver for crates.io; maturin converts them to PEP 440 for PyPI.
 # pip and cargo skip prereleases unless asked for them explicitly.
+#
+# set-version.sh --check <version> only validates the version and changes nothing.
 set -euo pipefail
 
-V="${1:?usage: set-version.sh <version>}"
+CHECK=
+[[ "${1:-}" == --check ]] && { CHECK=1; shift; }
+V="${1:?usage: set-version.sh [--check] <version>}"
 if ! [[ "$V" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)\.(0|[1-9][0-9]*))?$ ]]; then
   echo "error: '$V' is not X.Y.Z or X.Y.Z-{alpha,beta,rc}.N" >&2
   exit 1
 fi
+[[ -n "$CHECK" ]] && exit 0
 export V
 perl -pi -e '
   s/^version = ".*"/version = "$ENV{V}"/ if /^version = / && !$done++;
