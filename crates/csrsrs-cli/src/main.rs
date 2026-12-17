@@ -11,7 +11,7 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
-use csrsrs::{CoordType, CrsSpec, CsrsTransformer, Reference, VerticalDatum};
+use csrsrs::{CoordType, CrsSpec, CsrsTransformer, Reference, TargetSpec, VerticalDatum};
 
 const CHUNK: usize = 65_536;
 
@@ -41,9 +41,9 @@ struct Args {
     /// Target epoch [default: same as --s-epoch]
     #[arg(long)]
     t_epoch: Option<f64>,
-    /// Target vertical datum
-    #[arg(long, default_value = "grs80")]
-    t_vd: VerticalDatum,
+    /// Target vertical datum [default: same as --s-vd]
+    #[arg(long)]
+    t_vd: Option<VerticalDatum>,
 
     /// PROJ grid used for NAD83(CSRS) epoch shifts
     #[arg(long, default_value = csrsrs::pipeline::DEFAULT_EPOCH_SHIFT_GRID)]
@@ -76,12 +76,13 @@ struct Args {
 impl Args {
     fn specs(&self) -> (CrsSpec, CrsSpec) {
         let source = CrsSpec::new(self.s_ref, self.s_coords, self.s_epoch).vd(self.s_vd);
-        let target = CrsSpec::new(
-            self.t_ref,
-            self.t_coords.unwrap_or(self.s_coords),
-            self.t_epoch.unwrap_or(self.s_epoch),
-        )
-        .vd(self.t_vd);
+        let target = TargetSpec {
+            frame: self.t_ref,
+            coords: self.t_coords,
+            epoch: self.t_epoch,
+            vd: self.t_vd,
+        }
+        .resolve(&source);
         (source, target)
     }
 }

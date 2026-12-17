@@ -55,12 +55,92 @@ impl CrsSpec {
     }
 }
 
+/// A transformation target where everything but the frame may be left out.
+///
+/// Fields left as `None` take the source's value when [resolved](Self::resolve),
+/// so by default a transformation keeps the coordinate type, epoch and vertical
+/// datum unchanged.
+///
+/// ```
+/// use csrsrs::{CoordType, CrsSpec, Reference, TargetSpec, VerticalDatum};
+///
+/// let source = CrsSpec::new(Reference::Nad83Csrs, CoordType::Utm(10), 2010.0)
+///     .vd(VerticalDatum::Cgg2013a);
+/// let target = TargetSpec::new(Reference::Nad83Csrs).epoch(2002.0).resolve(&source);
+/// assert_eq!(target.coords, CoordType::Utm(10));
+/// assert_eq!(target.vd, VerticalDatum::Cgg2013a);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TargetSpec {
+    pub frame: Reference,
+    pub coords: Option<CoordType>,
+    /// Epoch in decimal years.
+    pub epoch: Option<f64>,
+    pub vd: Option<VerticalDatum>,
+}
+
+impl TargetSpec {
+    /// A target in `frame` that keeps everything else from the source.
+    #[must_use]
+    pub const fn new(frame: Reference) -> Self {
+        Self {
+            frame,
+            coords: None,
+            epoch: None,
+            vd: None,
+        }
+    }
+
+    #[must_use]
+    pub const fn coords(mut self, coords: CoordType) -> Self {
+        self.coords = Some(coords);
+        self
+    }
+
+    #[must_use]
+    pub const fn epoch(mut self, epoch: f64) -> Self {
+        self.epoch = Some(epoch);
+        self
+    }
+
+    #[must_use]
+    pub const fn vd(mut self, vd: VerticalDatum) -> Self {
+        self.vd = Some(vd);
+        self
+    }
+
+    /// Fill unset fields from `source`.
+    #[must_use]
+    pub fn resolve(&self, source: &CrsSpec) -> CrsSpec {
+        CrsSpec {
+            frame: self.frame,
+            coords: self.coords.unwrap_or(source.coords),
+            epoch: self.epoch.unwrap_or(source.epoch),
+            vd: self.vd.unwrap_or(source.vd),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use CoordType::Geog;
     use Reference as R;
     use VerticalDatum as V;
+
+    #[test]
+    fn target_defaults_to_source() {
+        let source = CrsSpec::new(R::Nad83Csrs, CoordType::Utm(9), 2010.0).vd(V::Cgg2013a);
+        assert_eq!(
+            TargetSpec::new(R::Wgs84).resolve(&source),
+            CrsSpec::new(R::Wgs84, CoordType::Utm(9), 2010.0).vd(V::Cgg2013a)
+        );
+        let full = TargetSpec::new(R::Itrf20)
+            .coords(Geog)
+            .epoch(2024.5)
+            .vd(V::Grs80);
+        assert_eq!(full.resolve(&source), CrsSpec::new(R::Itrf20, Geog, 2024.5));
+    }
 
     fn ok(frame: R, vd: V) -> bool {
         CrsSpec::new(frame, Geog, 2010.0).vd(vd).validate().is_ok()

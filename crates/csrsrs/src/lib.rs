@@ -32,7 +32,7 @@ pub use epoch::date_to_decimal_year;
 pub use error::{Error, Result};
 pub use frame::{Helmert, Reference};
 pub use proj::user_writable_directory;
-pub use spec::CrsSpec;
+pub use spec::{CrsSpec, TargetSpec};
 pub use transformer::{CsrsTransformer, TransformerBuilder};
 
 /// Grid files needed for every supported transformation.

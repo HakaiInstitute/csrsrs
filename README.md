@@ -176,7 +176,7 @@ ras-trx dem.tif dem_z9.tif --dem --t-coords utm9 \
 | `--s-epoch` | Source epoch as a decimal year (required) |
 | `--t-epoch` | Target epoch (default: the source epoch) |
 | `--s-coords`, `--t-coords` | `utm<zone>` or `geog` (default: read from the raster; target defaults to source) |
-| `--s-vd`, `--t-vd` | Vertical datum for DEMs: `grs80`, `wgs84`, `cgg2013a`, `cgg2013`, `ht2_2010v70` (default `grs80`) |
+| `--s-vd`, `--t-vd` | Vertical datum for DEMs: `grs80`, `wgs84`, `cgg2013a`, `cgg2013`, `ht2_2010v70` (source default `grs80`; target defaults to source) |
 | `--dem` | Treat pixel values as heights and apply the height change |
 | `--cog` | Write a Cloud Optimized GeoTIFF |
 | `--max-error <PX>` | Largest departure from a pure translation before resampling (default 0.1 px) |

@@ -88,3 +88,24 @@ fn out_of_grid_points_fail_with_inf() {
         .code(1)
         .stdout(predicates::str::contains("inf"));
 }
+
+#[test]
+fn target_vertical_datum_defaults_to_source() {
+    csrsrs()
+        .args([
+            "--s-ref",
+            "nad83csrs",
+            "--s-coords",
+            "utm10",
+            "--s-epoch",
+            "2010",
+            "--s-vd",
+            "cgg2013a",
+            "--t-ref",
+            "nad83csrs",
+            "--print-pipeline",
+        ])
+        .assert()
+        .success()
+        .stdout("+proj=noop\n");
+}
