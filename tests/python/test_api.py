@@ -49,6 +49,23 @@ def test_call_accepts_any_iterable_and_returns_list():
     assert next(iter(itrf14_to_utm10()([POINT]))) == out[0]
 
 
+def test_call_accepts_numpy_and_sequences_like_csrspy():
+    t = itrf14_to_utm10()
+    expected = t([POINT])[0]
+    arr = np.array([POINT, POINT])
+    assert t(arr) == [expected, expected]  # (N, 3) array
+    assert t(list(arr)) == [expected] * 2  # iterable of NumPy rows
+    assert t([list(POINT)]) == [expected]  # lists
+    assert t(np.array([POINT], dtype=np.float32))[0] == pytest.approx(expected, abs=1)
+
+
+def test_call_rejects_wrong_point_length():
+    with pytest.raises(ValueError, match="3 components"):
+        itrf14_to_utm10()([(1.0, 2.0)])
+    with pytest.raises(ValueError, match=r"shape \(N, 3\)"):
+        itrf14_to_utm10()(np.zeros((4, 2)))
+
+
 def test_transform_array_matches_call():
     t = itrf14_to_utm10()
     arr = np.array([POINT] * 1000)
