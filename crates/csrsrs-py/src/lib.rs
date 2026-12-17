@@ -26,6 +26,27 @@ mod _csrsrs {
     #[pymodule_export]
     const REQUIRED_GRIDS: [&str; 4] = csrsrs::REQUIRED_GRIDS;
 
+    fn shape_error(shape: &[usize]) -> PyErr {
+        PyValueError::new_err(format!("expected an array of shape (N, 3), got {shape:?}"))
+    }
+
+    /// Read one point from a tuple (fast path) or any iterable of three numbers.
+    fn extract_point(c: &Bound<'_, PyAny>) -> PyResult<[f64; 3]> {
+        if let Ok((x, y, z)) = c.extract::<(f64, f64, f64)>() {
+            return Ok([x, y, z]);
+        }
+        let vals: Vec<f64> = c
+            .try_iter()?
+            .map(|v| v?.extract::<f64>())
+            .collect::<PyResult<_>>()?;
+        <[f64; 3]>::try_from(vals.as_slice()).map_err(|_| {
+            PyValueError::new_err(format!(
+                "each point must have 3 components (x, y, z), got {}",
+                vals.len()
+            ))
+        })
+    }
+
     fn to_py_err(e: Error) -> PyErr {
         match e {
             Error::Parse { .. } => PyKeyError::new_err(e.to_string()),
@@ -150,22 +171,30 @@ mod _csrsrs {
             self.target.vd.as_str()
         }
 
-        /// Transform an iterable of `(x, y, z)` tuples.
+        /// Transform an iterable of `(x, y, z)` points.
         ///
-        /// Returns a list of tuples. Points that can't be transformed (e.g. outside
-        /// a grid) come back as `inf`, as with pyproj.
+        /// Each point can be any iterable of three numbers (tuple, list, NumPy row),
+        /// and an `(N, 3)` NumPy array works too, as with `csrspy`. Returns a list of
+        /// tuples. Points that can't be transformed (e.g. outside a grid) come back
+        /// as `inf`, as with pyproj.
         fn __call__(
             &self,
             py: Python<'_>,
             coords: &Bound<'_, PyAny>,
         ) -> PyResult<Vec<(f64, f64, f64)>> {
-            let mut pts: Vec<[f64; 3]> = coords
-                .try_iter()?
-                .map(|c| {
-                    let (x, y, z): (f64, f64, f64) = c?.extract()?;
-                    Ok([x, y, z])
-                })
-                .collect::<PyResult<_>>()?;
+            let mut pts: Vec<[f64; 3]> = match coords.extract::<PyReadonlyArray2<'_, f64>>() {
+                Ok(arr) => {
+                    let arr = arr.as_array();
+                    if arr.ncols() != 3 {
+                        return Err(shape_error(arr.shape()));
+                    }
+                    arr.rows().into_iter().map(|r| [r[0], r[1], r[2]]).collect()
+                }
+                Err(_) => coords
+                    .try_iter()?
+                    .map(|c| extract_point(&c?))
+                    .collect::<PyResult<_>>()?,
+            };
             py.detach(|| self.run(&mut pts));
             Ok(pts.into_iter().map(|[x, y, z]| (x, y, z)).collect())
         }
@@ -180,10 +209,7 @@ mod _csrsrs {
         ) -> PyResult<Bound<'py, PyArray2<f64>>> {
             let arr = coords.as_array();
             if arr.ncols() != 3 {
-                return Err(PyValueError::new_err(format!(
-                    "expected an array of shape (N, 3), got {:?}",
-                    arr.shape()
-                )));
+                return Err(shape_error(arr.shape()));
             }
             let rows = arr.nrows();
             let mut pts: Vec<[f64; 3]> =

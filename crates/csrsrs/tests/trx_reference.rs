@@ -107,17 +107,19 @@ fn roundtrip_cases() {
             let mut pts = [c.input];
             build(s, t).transform(&mut pts).unwrap();
             build(t, s).transform(&mut pts).unwrap();
+            // Much tighter than the 1 mm reference tolerance: going there and back must
+            // undo itself, which catches approximate inverses (e.g. `+inv deformation`).
             let xy_tol = if s.coords == csrsrs::CoordType::Geog {
-                1e-8
+                1e-10
             } else {
-                1e-3
+                1e-5
             };
             check(
                 &format!("{} (roundtrip)", c.name),
                 pts[0],
                 c.input,
                 xy_tol,
-                1e-3,
+                1e-5,
             )
         })
         .collect();
