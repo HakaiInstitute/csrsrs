@@ -22,6 +22,7 @@ mod coords;
 mod epoch;
 mod error;
 mod frame;
+mod order;
 mod pipeline;
 mod proj;
 mod spec;

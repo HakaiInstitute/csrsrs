@@ -12,6 +12,9 @@ use std::process::ExitCode;
 use anyhow::{Context, Result, bail};
 use clap::Parser;
 use csrsrs::{CoordType, CrsSpec, CsrsTransformer, Reference, TargetSpec, VerticalDatum};
+use fixed::push_fixed;
+
+mod fixed;
 
 const CHUNK: usize = 65_536;
 
@@ -96,21 +99,25 @@ struct Record {
 
 /// Parse a data line, returning `None` for lines that aren't numeric.
 fn parse_line(line: &str) -> Option<Record> {
-    let delim = if line.contains(',') { ',' } else { ' ' };
-    let mut fields: Vec<&str> = if delim == ',' {
-        line.split(',').map(str::trim).collect()
+    if line.contains(',') {
+        parse_fields(line.split(',').map(str::trim), ',')
     } else {
-        line.split_whitespace().collect()
-    };
-    if fields.len() < 3 {
-        return None;
+        parse_fields(line.split_whitespace(), ' ')
     }
-    let rest = fields.split_off(3);
+}
+
+fn parse_fields<'a>(mut fields: impl Iterator<Item = &'a str>, delim: char) -> Option<Record> {
     let mut xyz = [0.0; 3];
-    for (v, f) in xyz.iter_mut().zip(&fields) {
-        *v = f.parse().ok()?;
+    for v in &mut xyz {
+        *v = fields.next()?.parse().ok()?;
     }
-    let rest = rest.join(if delim == ',' { "," } else { " " });
+    let mut rest = String::new();
+    for (i, f) in fields.enumerate() {
+        if i > 0 {
+            rest.push(delim);
+        }
+        rest.push_str(f);
+    }
     Some(Record { xyz, delim, rest })
 }
 
@@ -165,26 +172,43 @@ fn run(args: &Args) -> Result<usize> {
     let mut failed = 0;
     let mut records: Vec<Record> = Vec::with_capacity(CHUNK);
     let mut pts: Vec<[f64; 3]> = Vec::with_capacity(CHUNK);
+    let mut text = String::new();
     let mut flush = |records: &mut Vec<Record>, out: &mut dyn Write| -> Result<()> {
         pts.clear();
         pts.extend(records.iter().map(|r| r.xyz));
         if transformer.transform(&mut pts).is_err() {
             failed += pts.iter().filter(|p| !p[0].is_finite()).count();
         }
+        text.clear();
         for (r, [x, y, z]) in records.iter().zip(&pts) {
             let d = r.delim;
-            write!(out, "{x:.xy_prec$}{d}{y:.xy_prec$}{d}{z:.z_prec$}")?;
+            push_fixed(&mut text, *x, xy_prec);
+            text.push(d);
+            push_fixed(&mut text, *y, xy_prec);
+            text.push(d);
+            push_fixed(&mut text, *z, z_prec);
             if !r.rest.is_empty() {
-                write!(out, "{d}{}", r.rest)?;
+                text.push(d);
+                text.push_str(&r.rest);
             }
-            writeln!(out)?;
+            text.push('\n');
         }
+        out.write_all(text.as_bytes())?;
         records.clear();
         Ok(())
     };
 
-    for (i, line) in reader.lines().enumerate() {
-        let line = line?;
+    let mut reader = reader;
+    let mut buf = String::new();
+    for i in 0.. {
+        buf.clear();
+        if reader.read_line(&mut buf)? == 0 {
+            break;
+        }
+        // Same line splitting as `BufRead::lines`.
+        let line = buf
+            .strip_suffix('\n')
+            .map_or(buf.as_str(), |l| l.strip_suffix('\r').unwrap_or(l));
         let trimmed = line.trim();
         if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;

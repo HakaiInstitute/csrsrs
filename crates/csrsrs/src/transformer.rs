@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 
 use crate::error::GRID_HINT;
+use crate::order;
+use crate::pipeline::Step;
 use crate::pipeline::{self, DEFAULT_EPOCH_SHIFT_GRID};
 use crate::proj::Operation;
 use crate::{CrsSpec, Error, Result};
@@ -27,6 +29,8 @@ pub struct CsrsTransformer {
     target: CrsSpec,
     pipeline: String,
     op: Operation,
+    /// Whether the pipeline reads a grid, so point order affects speed.
+    reads_grids: bool,
 }
 
 impl std::fmt::Debug for CsrsTransformer {
@@ -85,7 +89,13 @@ impl CsrsTransformer {
     /// grid). Every point is still processed, and failed points are set to
     /// `f64::INFINITY`.
     pub fn transform(&self, pts: &mut [[f64; 3]]) -> Result<()> {
-        match self.op.trans_xyz(pts, self.source.epoch) {
+        let t = self.source.epoch;
+        let err = if self.reads_grids {
+            order::trans_xyz(&self.op, pts, t, self.source.coords)
+        } else {
+            self.op.trans_xyz(pts, t)
+        };
+        match err {
             None => Ok(()),
             Some(message) => Err(Error::Transform {
                 index: first_failure(pts.iter().map(|p| p[0])),
@@ -107,7 +117,13 @@ impl CsrsTransformer {
                 z: z.len(),
             });
         }
-        match self.op.trans_columns(x, y, z, self.source.epoch) {
+        let t = self.source.epoch;
+        let err = if self.reads_grids {
+            order::trans_columns(&self.op, x, y, z, t, self.source.coords)
+        } else {
+            self.op.trans_columns(x, y, z, t)
+        };
+        match err {
             None => Ok(()),
             Some(message) => Err(Error::Transform {
                 index: first_failure(x.iter().copied()),
@@ -159,19 +175,25 @@ impl TransformerBuilder {
     /// # Errors
     /// Returns an error if either spec is invalid.
     pub fn pipeline(&self) -> Result<String> {
+        Ok(pipeline::to_proj_string(&self.steps()?))
+    }
+
+    fn steps(&self) -> Result<Vec<Step>> {
         self.source.validate()?;
         self.target.validate()?;
-        Ok(pipeline::to_proj_string(&pipeline::build_steps(
+        Ok(pipeline::build_steps(
             &self.source,
             &self.target,
             &self.epoch_shift_grid,
-        )))
+        ))
     }
 
     /// # Errors
     /// Returns an error if either spec is invalid or PROJ can't create the pipeline.
     pub fn build(self) -> Result<CsrsTransformer> {
-        let pipeline = self.pipeline()?;
+        let steps = self.steps()?;
+        let reads_grids = steps.iter().any(Step::reads_grid);
+        let pipeline = pipeline::to_proj_string(&steps);
         let op = Operation::new(&pipeline, &self.search_paths, self.network).map_err(|e| {
             Error::Create {
                 message: e.message,
@@ -184,6 +206,7 @@ impl TransformerBuilder {
             target: self.target,
             pipeline,
             op,
+            reads_grids,
         })
     }
 }
