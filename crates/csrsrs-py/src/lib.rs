@@ -14,7 +14,7 @@ pyo3::create_exception!(
 mod _csrsrs {
     use std::sync::Mutex;
 
-    use csrsrs::{CoordType, CrsSpec, CsrsTransformer, Error, Reference, VerticalDatum};
+    use csrsrs::{CrsSpec, CsrsTransformer, Error, Reference, TargetSpec, VerticalDatum};
     use numpy::{PyArray2, PyArrayMethods, PyReadonlyArray2};
     use pyo3::exceptions::{PyKeyError, PyValueError};
     use pyo3::prelude::*;
@@ -109,15 +109,16 @@ mod _csrsrs {
             epoch_shift_grid: String,
             network: bool,
         ) -> PyResult<Self> {
-            let s_coords: CoordType = parse(s_coords)?;
             let s_vd: VerticalDatum = parse_opt(s_vd)?.unwrap_or(VerticalDatum::Grs80);
-            let source = CrsSpec::new(parse::<Reference>(s_ref_frame)?, s_coords, s_epoch).vd(s_vd);
-            let target = CrsSpec::new(
-                parse::<Reference>(t_ref_frame)?,
-                parse_opt(t_coords)?.unwrap_or(s_coords),
-                t_epoch.unwrap_or(s_epoch),
-            )
-            .vd(parse_opt(t_vd)?.unwrap_or(s_vd));
+            let source =
+                CrsSpec::new(parse::<Reference>(s_ref_frame)?, parse(s_coords)?, s_epoch).vd(s_vd);
+            let target = TargetSpec {
+                frame: parse(t_ref_frame)?,
+                coords: parse_opt(t_coords)?,
+                epoch: t_epoch,
+                vd: parse_opt(t_vd)?,
+            }
+            .resolve(&source);
 
             let inner = CsrsTransformer::builder(source, target)
                 .epoch_shift_grid(epoch_shift_grid)

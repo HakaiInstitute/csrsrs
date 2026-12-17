@@ -20,7 +20,7 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
-use csrsrs::{CoordType, CrsSpec, CsrsTransformer, Reference, VerticalDatum};
+use csrsrs::{CoordType, CrsSpec, CsrsTransformer, Reference, TargetSpec, VerticalDatum};
 use gdal::Dataset;
 
 use crate::raster::Pixels;
@@ -58,9 +58,9 @@ struct Args {
     /// Target epoch [default: same as --s-epoch]
     #[arg(long)]
     t_epoch: Option<f64>,
-    /// Target vertical datum (DEMs)
-    #[arg(long, default_value = "grs80")]
-    t_vd: VerticalDatum,
+    /// Target vertical datum (DEMs) [default: same as --s-vd]
+    #[arg(long)]
+    t_vd: Option<VerticalDatum>,
 
     /// The raster is a DEM: also transform its pixel values (heights)
     #[arg(long)]
@@ -287,15 +287,18 @@ fn run(args: &Args) -> Result<()> {
     let gt = NorthUp::from_gdal(src.geo_transform().context("reading geotransform")?)?;
     let (width, height) = src.raster_size();
 
-    let s_coords = source_coords(args, &src)?;
-    let t_coords = args.t_coords.unwrap_or(s_coords);
-    if matches!(s_coords, CoordType::Cart) || matches!(t_coords, CoordType::Cart) {
+    let source = CrsSpec::new(args.s_ref, source_coords(args, &src)?, args.s_epoch).vd(args.s_vd);
+    let target = TargetSpec {
+        frame: args.t_ref,
+        coords: args.t_coords,
+        epoch: args.t_epoch,
+        vd: args.t_vd,
+    }
+    .resolve(&source);
+    if matches!(source.coords, CoordType::Cart) || matches!(target.coords, CoordType::Cart) {
         bail!("rasters must be in geog or utm coordinates");
     }
-    let source = CrsSpec::new(args.s_ref, s_coords, args.s_epoch).vd(args.s_vd);
-    let target =
-        CrsSpec::new(args.t_ref, t_coords, args.t_epoch.unwrap_or(args.s_epoch)).vd(args.t_vd);
-    if !args.dem && (args.s_vd.geoid_grid().is_some() || args.t_vd.geoid_grid().is_some()) {
+    if !args.dem && (source.vd.geoid_grid().is_some() || target.vd.geoid_grid().is_some()) {
         bail!("--s-vd/--t-vd geoid models only apply to DEMs; add --dem");
     }
     if args.dem {

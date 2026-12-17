@@ -75,6 +75,10 @@ impl Step {
                     inv: b,
                 },
             ) => z1 == z2 && e1 == e2 && a != b,
+            // Adjacent, so both are evaluated at the same horizontal position.
+            (Self::VGridShift { grid: g1, inv: a }, Self::VGridShift { grid: g2, inv: b }) => {
+                g1 == g2 && a != b
+            }
             _ => false,
         }
     }
@@ -218,6 +222,8 @@ mod tests {
         let s = CrsSpec::new(R::Nad83Csrs, Geog, 2010.0);
         assert_eq!(pipe(s, s), "+proj=noop");
         let s = CrsSpec::new(R::Nad83Csrs, Utm(10), 2010.0);
+        assert_eq!(pipe(s, s), "+proj=noop");
+        let s = s.vd(V::Cgg2013a);
         assert_eq!(pipe(s, s), "+proj=noop");
     }
 
