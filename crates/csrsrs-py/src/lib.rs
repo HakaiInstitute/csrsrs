@@ -93,7 +93,7 @@ mod _csrsrs {
         #[pyo3(signature = (
             *, s_ref_frame, s_coords, s_epoch, s_vd=None,
             t_ref_frame, t_coords=None, t_epoch=None, t_vd=None,
-            epoch_shift_grid=csrsrs::pipeline::DEFAULT_EPOCH_SHIFT_GRID.to_owned(),
+            epoch_shift_grid=csrsrs::DEFAULT_EPOCH_SHIFT_GRID.to_owned(),
             network=false,
         ))]
         #[allow(clippy::too_many_arguments)]

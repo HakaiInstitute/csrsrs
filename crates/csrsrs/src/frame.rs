@@ -88,7 +88,7 @@ impl Reference {
     /// The Helmert transformation from this frame to NAD83(CSRS), or `None` for
     /// NAD83(CSRS) itself.
     #[must_use]
-    pub const fn helmert_to_nad83(self) -> Option<&'static Helmert> {
+    pub(crate) const fn helmert_to_nad83(self) -> Option<&'static Helmert> {
         Some(match self {
             Self::Nad83Csrs => return None,
             Self::Itrf88 => &ITRF88,
@@ -136,7 +136,7 @@ impl FromStr for Reference {
 /// rotations in milliarcseconds, scale in parts per billion, and rates per year.
 /// Uses the `position_vector` convention.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Helmert {
+pub(crate) struct Helmert {
     pub x: f64,
     pub dx: f64,
     pub y: f64,
@@ -158,7 +158,7 @@ pub struct Helmert {
 impl Helmert {
     /// PROJ `helmert` operation parameters (rotations in arcsec, scale in ppm).
     #[must_use]
-    pub fn to_proj(&self) -> String {
+    pub fn to_proj(self) -> String {
         format!(
             "+proj=helmert +convention=position_vector +t_epoch={:.3} \
              +x={:.8} +dx={:.8} +y={:.8} +dy={:.8} +z={:.8} +dz={:.8} \

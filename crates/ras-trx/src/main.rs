@@ -83,7 +83,7 @@ struct Args {
     cog: bool,
 
     /// PROJ grid used for NAD83(CSRS) epoch shifts
-    #[arg(long, default_value = csrsrs::pipeline::DEFAULT_EPOCH_SHIFT_GRID)]
+    #[arg(long, default_value = csrsrs::DEFAULT_EPOCH_SHIFT_GRID)]
     epoch_shift_grid: String,
     /// Extra directory to search for PROJ grid files (repeatable)
     #[arg(long = "grid-dir")]
