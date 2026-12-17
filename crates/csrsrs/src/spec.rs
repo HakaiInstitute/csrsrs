@@ -61,7 +61,9 @@ impl CrsSpec {
 /// so by default a transformation keeps the coordinate type, epoch and vertical
 /// datum unchanged.
 ///
-/// ```
+// Doctests can't link the bundled PROJ on Windows (rustdoc misses the bundled
+// zlib's search path); `target_defaults_to_source` covers this there.
+/// ```ignore-windows
 /// use csrsrs::{CoordType, CrsSpec, Reference, TargetSpec, VerticalDatum};
 ///
 /// let source = CrsSpec::new(Reference::Nad83Csrs, CoordType::Utm(10), 2010.0)
