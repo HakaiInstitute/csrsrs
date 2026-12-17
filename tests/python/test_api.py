@@ -66,6 +66,27 @@ def test_call_rejects_wrong_point_length():
         itrf14_to_utm10()(np.zeros((4, 2)))
 
 
+def test_epoch_shift_round_trips():
+    fwd = CSRSTransformer(
+        s_ref_frame="nad83csrs",
+        s_coords="cart",
+        s_epoch=1997.0,
+        t_ref_frame="nad83csrs",
+        t_epoch=2025.0,
+    )
+    back = CSRSTransformer(
+        s_ref_frame="nad83csrs",
+        s_coords="cart",
+        s_epoch=2025.0,
+        t_ref_frame="nad83csrs",
+        t_epoch=1997.0,
+    )
+    x = np.array([[-2332023.027, -3541319.459, 4748619.68]])
+    np.testing.assert_allclose(
+        back.transform_array(fwd.transform_array(x)), x, rtol=0, atol=1e-6
+    )
+
+
 def test_transform_array_matches_call():
     t = itrf14_to_utm10()
     arr = np.array([POINT] * 1000)

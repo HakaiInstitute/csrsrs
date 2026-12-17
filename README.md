@@ -62,7 +62,7 @@ transformer = CSRSTransformer(
 )
 
 print(transformer([(-123.365646, 48.428421, 0)]))
-# [(472952.4353700947, 5363983.41690525, 18.968777523406512)]
+# [(472952.4352551397, 5363983.416933558, 18.968752884299903)]
 ```
 
 Enum members and plain strings (`"itrf14"`, `"utm10"`, `"cgg2013a"`) can be used interchangeably.
@@ -93,7 +93,7 @@ cargo install --path crates/csrsrs-cli
 echo "-123.365646 48.428421 0" | csrsrs \
   --s-ref itrf14 --s-coords geog --s-epoch 2023.58 \
   --t-ref nad83csrs --t-coords utm10 --t-epoch 2002 --t-vd cgg2013a
-# 472952.4354 5363983.4169 18.9688
+# 472952.4353 5363983.4169 18.9688
 ```
 
 Input is one point per line, either whitespace- or comma-separated. Extra columns
@@ -240,15 +240,19 @@ in the middle:
   +step +proj=unitconvert +xy_in=deg +xy_out=rad          # input → geodetic
   +step +proj=cart +ellps=GRS80                           # → ECEF
   +step +proj=helmert +convention=position_vector ...     # ITRF2014 → NAD83(CSRS)
-  +step +inv +proj=deformation +t_epoch=2002 +grids=ca_nrc_NAD83v70VG.tif
-  +step +proj=set +v_4=2002 +omit_inv                     # now at the target epoch
+  +step +proj=set +v_4=2002 +omit_inv                     # time → target epoch
+  +step +proj=deformation +t_epoch=2023.58 +grids=ca_nrc_NAD83v70VG.tif  # 2023.58 → 2002
   +step +inv +proj=cart +ellps=GRS80                      # → geodetic
   +step +inv +proj=vgridshift +grids=ca_nrc_CGG2013an83.tif +multiplier=1
   +step +proj=utm +zone=10 +ellps=GRS80                   # → output
 ```
 
 The source epoch is passed in as each point's time coordinate, which the
-time-dependent Helmert and the deformation model use. Helmert parameters are
+time-dependent Helmert uses. For the epoch shift, the time is set to the target
+epoch and a forward `deformation` step anchored at the source epoch applies
+NRCan's linear velocity model, `x + (t_target - t_source) * v(x)`, in one
+evaluation. (PROJ's `+inv +proj=deformation` solves the same model iteratively and
+is about 0.1 mm off over a decade, so csrsrs doesn't use it.) Helmert parameters are
 NRCan's published values (`crates/csrsrs/src/frame.rs`). Adjacent steps that
 undo each other are removed, so transforms with nothing to do (e.g. ECEF→ECEF in
 the same frame and epoch) become `+proj=noop`.

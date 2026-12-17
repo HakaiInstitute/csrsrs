@@ -47,8 +47,9 @@ CLI and PyO3 bindings (the `csrsrs` PyPI package) sit on top of it.
 
 - The high-level `proj` crate is deliberately not used. It only supports 2D coordinates, and these
   transforms need z and a time coordinate.
-- The time coordinate carries the source epoch; `+proj=set +v_4=<t_epoch>` updates it after the
-  deformation step.
+- The time coordinate carries the source epoch; `+proj=set +v_4=<t_epoch>` updates it *before* a
+  forward `+proj=deformation +t_epoch=<s_epoch>` step. Don't use `+inv +proj=deformation`: its
+  iterative inverse is ~0.1 mm off over a decade and breaks round trips.
 - WGS84 uses the ITRF2014 parameters. The WGS84 ellipsoid only matters for UTM coordinates.
 - System libproj must be >= 9.9 (what `proj-sys` 0.28 needs). Otherwise use `--features bundled`
   (builds PROJ with TIFF support; needs cmake and libtiff).

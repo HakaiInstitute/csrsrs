@@ -7,7 +7,7 @@
 //! source geoid      → ellipsoidal height   vgridshift                (if source vd is a geoid)
 //!                   → ECEF                 cart
 //! source frame      → NAD83(CSRS)          helmert                   (unless source is NAD83)
-//! source epoch      → target epoch         inv deformation, set v_4  (if epochs differ)
+//! source epoch      → target epoch         set v_4, deformation      (if epochs differ)
 //! NAD83(CSRS)       → target frame         inv helmert               (unless target is NAD83)
 //!                   → geodetic (radians)   inv cart
 //! ellipsoidal height → target geoid        inv vgridshift            (if target vd is a geoid)
@@ -17,8 +17,15 @@
 //! Adjacent steps that cancel out (e.g. `cart` followed by `inv cart`) are removed.
 //!
 //! The 4th coordinate component (time) is set to the source epoch on input. The
-//! time-dependent Helmert and the deformation model use it, and `set +v_4`
-//! moves it to the target epoch after the epoch shift.
+//! time-dependent Helmert uses it. For an epoch shift, `set +v_4` first moves
+//! it to the target epoch, then a *forward* `deformation` step anchored at the
+//! source epoch applies `x + (t_epoch - s_epoch) * v(x)`. That is the NRCan
+//! linear velocity model, evaluated in a single step.
+//!
+//! PROJ's `+inv +proj=deformation` is avoided because it solves the same model
+//! iteratively and does not fully converge over long epoch spans (about 0.1 mm
+//! off over 13 years, growing with the span), and forward/backward shifts would
+//! then not round-trip.
 
 use std::fmt::{self, Write as _};
 
@@ -44,8 +51,9 @@ pub enum Step {
     VGridShift { grid: &'static str, inv: bool },
     /// Frame → NAD83(CSRS). `inv` = NAD83(CSRS) → frame.
     Helmert { params: &'static Helmert, inv: bool },
-    /// Shift NAD83(CSRS) ECEF coordinates from the observation epoch (`t`) to `t_epoch`.
-    EpochShift { t_epoch: f64, grid: String },
+    /// Shift NAD83(CSRS) ECEF coordinates from `s_epoch` to the observation epoch (`t`),
+    /// which a preceding [`Step::SetEpoch`] has set to the target epoch.
+    EpochShift { s_epoch: f64, grid: String },
     /// Set the time component to `epoch` (forward direction only).
     SetEpoch { epoch: f64 },
 }
@@ -96,10 +104,9 @@ impl fmt::Display for Step {
                 write!(f, "{}+proj=vgridshift +grids={grid} +multiplier=1", inv(*i))
             }
             Self::Helmert { params, inv: i } => write!(f, "{}{}", inv(*i), params.to_proj()),
-            Self::EpochShift { t_epoch, grid } => write!(
-                f,
-                "+inv +proj=deformation +t_epoch={t_epoch:.5} +grids={grid}"
-            ),
+            Self::EpochShift { s_epoch, grid } => {
+                write!(f, "+proj=deformation +t_epoch={s_epoch:.5} +grids={grid}")
+            }
             Self::SetEpoch { epoch } => write!(f, "+proj=set +v_4={epoch:.5} +omit_inv"),
         }
     }
@@ -149,12 +156,12 @@ pub fn build_steps(source: &CrsSpec, target: &CrsSpec, epoch_shift_grid: &str) -
         steps.push(Step::Helmert { params, inv: false });
     }
     if (target.epoch - source.epoch).abs() > EPOCH_EPS {
-        steps.push(Step::EpochShift {
-            t_epoch: target.epoch,
-            grid: epoch_shift_grid.to_owned(),
-        });
         steps.push(Step::SetEpoch {
             epoch: target.epoch,
+        });
+        steps.push(Step::EpochShift {
+            s_epoch: source.epoch,
+            grid: epoch_shift_grid.to_owned(),
         });
     }
     if let Some(params) = target.frame.helmert_to_nad83() {
@@ -229,7 +236,18 @@ mod tests {
         let t = CrsSpec::new(R::Nad83Csrs, Geog, 2010.0);
         assert!(!pipe(s, t).contains("deformation"));
         let t = CrsSpec::new(R::Nad83Csrs, Geog, 2002.0);
-        assert!(pipe(s, t).contains("+t_epoch=2002.00000"));
+        assert!(pipe(s, t).contains("+t_epoch=2010.00000"));
+    }
+
+    #[test]
+    fn epoch_shift_is_forward_deformation_after_set() {
+        let s = CrsSpec::new(R::Nad83Csrs, Cart, 2010.0);
+        let t = CrsSpec::new(R::Nad83Csrs, Cart, 2023.5);
+        insta::assert_snapshot!(pipe(s, t), @r"
+        +proj=pipeline
+          +step +proj=set +v_4=2023.50000 +omit_inv
+          +step +proj=deformation +t_epoch=2010.00000 +grids=ca_nrc_NAD83v70VG.tif
+        ");
     }
 
     #[test]
