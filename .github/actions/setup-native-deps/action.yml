@@ -34,6 +34,9 @@ runs:
         zlib="$(sed -n 's/^Libs:.*-l\([^ ]*\).*/\1/p' "$prefix/lib/pkgconfig/zlib.pc")"
         test -f "$prefix/lib/$zlib.lib"
         echo "RUSTFLAGS=-L native=$prefix/lib -l $zlib" >> "$GITHUB_ENV"
+        # Cargo doesn't pass RUSTFLAGS to rustdoc. Doctests still inherit `-l` from the
+        # compiled crates, but not the search path, so give rustdoc the path too.
+        echo "RUSTDOCFLAGS=-L native=$prefix/lib" >> "$GITHUB_ENV"
         # PROJ's CMake looks for sqlite3.exe on PATH; find where vcpkg put it.
         sqlite3_exe="$(find "$prefix" -iname sqlite3.exe | head -1)"
         echo "sqlite3.exe: ${sqlite3_exe:?not installed by vcpkg}"
