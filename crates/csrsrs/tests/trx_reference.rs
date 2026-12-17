@@ -167,6 +167,56 @@ fn batch_matches_single_point() {
     assert_eq!([x[9], y[9], z[9]], single[0]);
 }
 
+/// Large batches are transformed in spatial order and scattered back; every
+/// point must come back in its own slot, bit-identical to transforming it alone.
+/// Includes points outside the grids: the batch must fail exactly when some
+/// point fails alone, and report the first non-finite point in input order.
+#[test]
+fn reordered_batch_matches_single_points() {
+    let bits =
+        |v: &[[f64; 3]]| -> Vec<[u64; 3]> { v.iter().map(|p| p.map(f64::to_bits)).collect() };
+    for c in cases().iter().filter(|c| c.source.coords == "geog") {
+        let t = build(c.source.to_crs(), c.target.to_crs());
+        // Deterministic scatter over Canada, in no particular order.
+        let mut input: Vec<[f64; 3]> = (0..500u32)
+            .map(|i| {
+                let k = f64::from(i.wrapping_mul(2_654_435_761) % 10_007) / 10_007.0;
+                let j = f64::from(i.wrapping_mul(40_503) % 997) / 997.0;
+                [-140.0 + 80.0 * k, 43.0 + 25.0 * j, c.input[2]]
+            })
+            .collect();
+        input[321] = [-160.0, 10.0, 0.0]; // outside the Canadian grids
+        let mut any_err = false;
+        let expected: Vec<[f64; 3]> = input
+            .iter()
+            .map(|p| {
+                let mut one = [*p];
+                any_err |= t.transform(&mut one).is_err();
+                one[0]
+            })
+            .collect();
+
+        let mut batch = input.clone();
+        match t.transform(&mut batch) {
+            Ok(()) => assert!(!any_err, "{}: batch reported no error", c.name),
+            Err(csrsrs::Error::Transform { index, .. }) => {
+                assert!(any_err, "{}: unexpected error", c.name);
+                let first_bad = expected.iter().position(|p| !p[0].is_finite());
+                assert_eq!(Some(index), first_bad, "{}", c.name);
+            }
+            Err(e) => panic!("{}: {e}", c.name),
+        }
+        assert_eq!(bits(&batch), bits(&expected), "{}", c.name);
+
+        let mut x: Vec<f64> = input.iter().map(|p| p[0]).collect();
+        let mut y: Vec<f64> = input.iter().map(|p| p[1]).collect();
+        let mut z: Vec<f64> = input.iter().map(|p| p[2]).collect();
+        let _ = t.transform_columns(&mut x, &mut y, &mut z);
+        let cols: Vec<[f64; 3]> = (0..x.len()).map(|i| [x[i], y[i], z[i]]).collect();
+        assert_eq!(bits(&cols), bits(&expected), "{} (columns)", c.name);
+    }
+}
+
 #[test]
 fn out_of_grid_point_reports_error() {
     use csrsrs::{CoordType::Geog, Reference as R, VerticalDatum as V};

@@ -15,7 +15,7 @@ mod _csrsrs {
     use std::sync::Mutex;
 
     use csrsrs::{CrsSpec, CsrsTransformer, Error, Reference, TargetSpec, VerticalDatum};
-    use numpy::{PyArray2, PyArrayMethods, PyReadonlyArray2};
+    use numpy::{IntoPyArray, PyArray2, PyReadonlyArray2};
     use pyo3::exceptions::{PyKeyError, PyValueError};
     use pyo3::prelude::*;
     use pyo3::types::PyString;
@@ -212,12 +212,13 @@ mod _csrsrs {
             if arr.ncols() != 3 {
                 return Err(shape_error(arr.shape()));
             }
-            let rows = arr.nrows();
-            let mut pts: Vec<[f64; 3]> =
-                arr.rows().into_iter().map(|r| [r[0], r[1], r[2]]).collect();
-            py.detach(|| self.run(&mut pts));
-            let flat: Vec<f64> = pts.into_iter().flatten().collect();
-            numpy::PyArray1::from_vec(py, flat).reshape([rows, 3])
+            // One copy, transformed in place and handed to NumPy as is.
+            let mut out = arr.as_standard_layout().into_owned();
+            let flat = out
+                .as_slice_mut()
+                .expect("a standard-layout array is contiguous");
+            py.detach(|| self.run(flat.as_chunks_mut::<3>().0));
+            Ok(out.into_pyarray(py))
         }
 
         fn __repr__(&self) -> String {

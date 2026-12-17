@@ -60,6 +60,11 @@ pub enum Step {
 }
 
 impl Step {
+    /// Whether PROJ reads a grid file for this step.
+    pub(crate) fn reads_grid(&self) -> bool {
+        matches!(self, Self::VGridShift { .. } | Self::EpochShift { .. })
+    }
+
     fn cancels(&self, next: &Step) -> bool {
         match (self, next) {
             (Self::DegToRad { inv: a }, Self::DegToRad { inv: b })
