@@ -4,7 +4,7 @@
 //! Results are checked against NRCan's TRX and GPS-H tools.
 //!
 //! Each [`CsrsTransformer`] compiles the source → target request into **one**
-//! PROJ pipeline (see [`pipeline`]), going through NAD83(CSRS):
+//! PROJ pipeline (see [`TransformerBuilder::pipeline`]), going through NAD83(CSRS):
 //!
 //! 1. Input coordinates (geographic, ECEF or UTM) → GRS80 ECEF
 //! 2. Source frame → NAD83(CSRS) using NRCan's 14-parameter Helmert transform
@@ -22,7 +22,7 @@ mod coords;
 mod epoch;
 mod error;
 mod frame;
-pub mod pipeline;
+mod pipeline;
 mod proj;
 mod spec;
 mod transformer;
@@ -30,14 +30,15 @@ mod transformer;
 pub use coords::{CoordType, VerticalDatum};
 pub use epoch::date_to_decimal_year;
 pub use error::{Error, Result};
-pub use frame::{Helmert, Reference};
+pub use frame::Reference;
+pub use pipeline::DEFAULT_EPOCH_SHIFT_GRID;
 pub use proj::user_writable_directory;
 pub use spec::{CrsSpec, TargetSpec};
 pub use transformer::{CsrsTransformer, TransformerBuilder};
 
 /// Grid files needed for every supported transformation.
 pub const REQUIRED_GRIDS: [&str; 4] = [
-    pipeline::DEFAULT_EPOCH_SHIFT_GRID,
+    DEFAULT_EPOCH_SHIFT_GRID,
     "ca_nrc_CGG2013an83.tif",
     "ca_nrc_CGG2013n83.tif",
     "ca_nrc_HT2_2010v70.tif",

@@ -29,7 +29,8 @@
 
 use std::fmt::{self, Write as _};
 
-use crate::{CoordType, CrsSpec, Helmert, VerticalDatum};
+use crate::frame::Helmert;
+use crate::{CoordType, CrsSpec, VerticalDatum};
 
 /// Epochs closer than this are treated as equal (no deformation step).
 const EPOCH_EPS: f64 = 1e-8;
