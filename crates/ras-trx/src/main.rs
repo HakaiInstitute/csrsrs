@@ -24,7 +24,7 @@ use csrsrs::{CoordType, CrsSpec, CsrsTransformer, Reference, TargetSpec, Vertica
 use gdal::Dataset;
 
 use crate::raster::Pixels;
-use crate::ties::NorthUp;
+use crate::ties::{Field, NorthUp, TieGrid, Translation};
 use crate::warp::Resample;
 
 #[derive(Parser, Debug)]
@@ -151,7 +151,8 @@ fn source_coords(args: &Args, ds: &Dataset) -> Result<CoordType> {
 fn report(
     args: &Args,
     transformer: &CsrsTransformer,
-    fit: &ties::Fit,
+    grid: &TieGrid,
+    (shift, dz): (&Translation, &Field),
     (width, height): (usize, usize),
     pixel: f64,
     coords: CoordType,
@@ -163,23 +164,24 @@ fn report(
     };
     eprintln!(
         "ras-trx: {width} x {height} px, pixel {pixel}{unit}, {} x {} tie points",
-        fit.nodes.0, fit.nodes.1
+        grid.shape().0,
+        grid.shape().1
     );
     eprintln!("  pipeline: {}", transformer.pipeline());
     eprintln!(
         "  shift:    dx = {:.4}{unit}, dy = {:.4}{unit}",
-        fit.dx, fit.dy
+        shift.dx, shift.dy
     );
     eprintln!(
         "  residual: {:.3e}{unit} ({:.2e} px), limit {} px",
-        fit.max_residual,
-        fit.max_residual / pixel,
+        shift.max_residual,
+        shift.max_residual / pixel,
         args.max_error
     );
     if args.dem {
         eprintln!(
             "  dz:       {:.4} .. {:.4} m (interpolation error {:.1e} m)",
-            fit.dz_range.0, fit.dz_range.1, fit.max_dz_interp_error
+            dz.range.0, dz.range.1, dz.max_interp_error
         );
     }
 }
@@ -191,12 +193,12 @@ fn report_warp(args: &Args, map: &warp::Map) {
     );
     eprintln!(
         "  mapping:  interpolation error {:.1e} px",
-        map.max_interp_error_px
+        map.max_interp_error_px()
     );
     if args.dem {
         eprintln!(
             "  dz:       {:.4} .. {:.4} m (interpolation error {:.1e} m)",
-            map.dz_range.0, map.dz_range.1, map.max_dz_interp_error
+            map.dz.range.0, map.dz.range.1, map.dz.max_interp_error
         );
     }
 }
@@ -214,9 +216,9 @@ fn build_transformer(args: &Args, source: CrsSpec, target: CrsSpec) -> Result<Cs
 /// How the output will be produced.
 enum Plan {
     /// Translate the geotransform (pixels unchanged, apart from DEM heights).
-    Shift { grid: ties::TieGrid, fit: ties::Fit },
+    Shift { shift: Translation, dz: Field },
     /// Resample onto a new grid.
-    Warp(warp::Map),
+    Warp(Box<warp::Map>),
 }
 
 /// Try a pure translation (within one coordinate type); fall back to
@@ -235,16 +237,27 @@ fn plan(
     let wants_warp = args.force_warp || args.resolution.is_some();
 
     if t_coords == s_coords {
-        let (grid, fit) = ties::fit(gt, width, height, transformer)?;
+        let grid = TieGrid::sample(gt, (width, height), transformer)?;
+        let shift = grid.translation();
+        let dz = grid.field(|s| s.dz);
         if !quiet {
-            report(args, transformer, &fit, (width, height), pixel, s_coords);
+            let summary = (&shift, &dz);
+            report(
+                args,
+                transformer,
+                &grid,
+                summary,
+                (width, height),
+                pixel,
+                s_coords,
+            );
         }
-        let residual_px = fit.max_residual / pixel;
+        let residual_px = shift.max_residual / pixel;
         if residual_px <= args.max_error && !wants_warp {
             if !quiet {
                 eprintln!("  method:   georeference only (pixels unchanged)");
             }
-            return Ok(Plan::Shift { grid, fit });
+            return Ok(Plan::Shift { shift, dz });
         }
         if !quiet && !wants_warp {
             eprintln!(
@@ -272,7 +285,7 @@ fn plan(
     if !quiet {
         report_warp(args, &map);
     }
-    Ok(Plan::Warp(map))
+    Ok(Plan::Warp(Box::new(map)))
 }
 
 fn run(args: &Args) -> Result<()> {
@@ -316,10 +329,10 @@ fn run(args: &Args) -> Result<()> {
     }
 
     let (geo_transform, pixels) = match &plan {
-        Plan::Shift { grid, fit } => (
-            gt.translated(fit.dx, fit.dy),
+        Plan::Shift { shift, dz } => (
+            gt.translated(shift.dx, shift.dy),
             Pixels::Shift {
-                dz: args.dem.then_some(grid),
+                dz: args.dem.then_some(dz),
             },
         ),
         Plan::Warp(map) => (

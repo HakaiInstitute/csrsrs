@@ -17,7 +17,7 @@ use gdal::raster::{Buffer, GdalDataType, RasterCreationOptions};
 use gdal::spatial_ref::SpatialRef;
 use gdal::{Dataset, DatasetOptions, DriverManager, GdalOpenFlags, Metadata};
 
-use crate::ties::{NorthUp, TieGrid, axis_weights};
+use crate::ties::{Field, NorthUp};
 use crate::warp::{self, Fill, Map, Resample};
 
 /// Sidecar files GDAL may keep next to a raster.
@@ -26,7 +26,7 @@ const SIDECARS: [&str; 3] = [".ovr", ".msk", ".aux.xml"];
 /// How the output pixels are produced.
 pub enum Pixels<'a> {
     /// Keep the source pixels; for DEMs, add the height-change surface.
-    Shift { dz: Option<&'a TieGrid> },
+    Shift { dz: Option<&'a Field> },
     /// Resample onto the map's output grid.
     Warp {
         map: &'a Map,
@@ -277,7 +277,7 @@ fn write_warped(
     Ok(())
 }
 
-fn update_in_place(path: &Path, out: &Output<'_>, dz: Option<&TieGrid>) -> Result<()> {
+fn update_in_place(path: &Path, out: &Output<'_>, dz: Option<&Field>) -> Result<()> {
     let mut ds = Dataset::open_ex(
         path,
         DatasetOptions {
@@ -291,8 +291,8 @@ fn update_in_place(path: &Path, out: &Output<'_>, dz: Option<&TieGrid>) -> Resul
     for (k, v) in &out.metadata {
         ds.set_metadata_item(k, v, "")?;
     }
-    if let Some(grid) = dz {
-        apply_dz(&ds, grid)?;
+    if let Some(dz) = dz {
+        apply_dz(&ds, dz)?;
         rebuild_overviews(&mut ds)?;
     }
     ds.close()?;
@@ -300,10 +300,9 @@ fn update_in_place(path: &Path, out: &Output<'_>, dz: Option<&TieGrid>) -> Resul
 }
 
 /// Add the interpolated height change to every valid pixel of every band.
-fn apply_dz(ds: &Dataset, grid: &TieGrid) -> Result<()> {
+fn apply_dz(ds: &Dataset, dz: &Field) -> Result<()> {
     let (w, h) = ds.raster_size();
-    let cw = axis_weights(&grid.cols, w);
-    let rw = axis_weights(&grid.rows, h);
+    let dz = dz.on_pixels(w, h);
     for band in ds.rasterbands() {
         let mut band = band?;
         let nodata = band.no_data_value();
@@ -326,7 +325,7 @@ fn apply_dz(ds: &Dataset, grid: &TieGrid) -> Result<()> {
                 for (k, v) in buf.data_mut().iter_mut().enumerate() {
                     if !is_nodata(*v) {
                         let (c, r) = (x0 + k % cwid, y0 + k / cwid);
-                        *v += grid.dz_at(cw[c], rw[r]);
+                        *v += dz.at(c, r);
                     }
                 }
                 band.write(win, (cwid, ch), &mut buf)?;

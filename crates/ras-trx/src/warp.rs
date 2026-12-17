@@ -4,7 +4,7 @@
 //!
 //! The output grid is the transformed source outline, snapped to whole pixels.
 //! A tie grid in *output* pixel space is transformed back to the source with an
-//! inverse [`CsrsTransformer`]. Its source pixel positions (and, for DEMs,
+//! inverse transformation. Its source pixel positions (and, for DEMs,
 //! height changes) are interpolated bilinearly to every output pixel, and the
 //! source is resampled there.
 
@@ -17,12 +17,11 @@
 )]
 
 use anyhow::{Result, bail};
-use csrsrs::CsrsTransformer;
 use gdal::Dataset;
 use gdal::raster::{Buffer, ColorInterpretation, RasterBand};
 use rayon::prelude::*;
 
-use crate::ties::{self, NorthUp, TieGrid, axis_nodes, axis_weights, midpoints, node_step};
+use crate::ties::{Field, NorthUp, TieGrid, Transform, node_step};
 
 /// Output window size in pixels (and the output tile size).
 pub const WINDOW: usize = 512;
@@ -42,18 +41,22 @@ pub struct Map {
     pub gt: NorthUp,
     pub width: usize,
     pub height: usize,
-    grid: TieGrid,
-    /// Continuous source pixel coordinates at the nodes (pixel `i` spans `[i, i+1)`).
-    src_col: Vec<f64>,
-    src_row: Vec<f64>,
-    /// Forward height change at the nodes.
-    dz: Vec<f64>,
-    /// Largest interpolation error of the mapping at node-cell midpoints, in
+    /// Continuous source pixel coordinates (pixel `i` spans `[i, i+1)`).
+    src_col: Field,
+    src_row: Field,
+    /// Forward height change (m).
+    pub dz: Field,
+}
+
+impl Map {
+    /// Bound on the mapping's interpolation error at node-cell midpoints, in
     /// source pixels.
-    pub max_interp_error_px: f64,
-    /// Largest interpolation error of dz at the midpoints (m).
-    pub max_dz_interp_error: f64,
-    pub dz_range: (f64, f64),
+    #[must_use]
+    pub fn max_interp_error_px(&self) -> f64 {
+        self.src_col
+            .max_interp_error
+            .hypot(self.src_row.max_interp_error)
+    }
 }
 
 /// The output grid: the forward-transformed source outline, snapped to
@@ -68,13 +71,13 @@ pub struct Map {
 pub fn output_grid(
     src: &NorthUp,
     (w, h): (usize, usize),
-    forward: &CsrsTransformer,
+    forward: &impl Transform,
     same_units: bool,
     resolution: Option<f64>,
 ) -> Result<(NorthUp, usize, usize)> {
     // Pixel-edge positions along each edge (0..=w, 0..=h).
     let edge = |n: usize, px: f64| {
-        let step = node_step(n, px, ties::MAX_NODE_SPACING_M);
+        let step = node_step(n, px);
         let mut v: Vec<f64> = (0..=n).step_by(step).map(|i| i as f64).collect();
         if *v.last().unwrap() < n as f64 {
             v.push(n as f64);
@@ -96,7 +99,7 @@ pub fn output_grid(
 
     let (mut x, mut y): (Vec<f64>, Vec<f64>) = pts.iter().map(|&(c, r)| src.ground(c, r)).unzip();
     let mut z = vec![0.0; x.len()];
-    if let Err(e) = forward.transform_columns(&mut x, &mut y, &mut z) {
+    if let Err(e) = forward.transform(&mut x, &mut y, &mut z) {
         bail!("the raster outline could not be transformed ({e})");
     }
     let n = x.len();
@@ -146,22 +149,8 @@ pub fn output_grid(
     ))
 }
 
-/// Source pixel coordinates (and forward dz) at the nodes of an inverse-transformed grid.
-fn source_fields(grid: &TieGrid, out: &NorthUp, src: &NorthUp) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
-    let nc = grid.cols.len();
-    let mut col = Vec::with_capacity(grid.dx.len());
-    let mut row = Vec::with_capacity(grid.dx.len());
-    for k in 0..grid.dx.len() {
-        let (gx, gy) = out.ground(grid.cols[k % nc], grid.rows[k / nc]);
-        col.push((gx + grid.dx[k] - src.x0) / src.px);
-        row.push((gy + grid.dy[k] - src.y0) / src.py);
-    }
-    // The inverse transform maps target height 0 to source height -dz.
-    let dz = grid.dz.iter().map(|v| -v).collect();
-    (col, row, dz)
-}
-
-/// Build the output → source mapping.
+/// Build the output → source mapping from an inverse (target → source)
+/// transformation.
 ///
 /// # Errors
 /// Fails if PROJ can't transform the nodes.
@@ -169,41 +158,17 @@ pub fn build_map(
     out: NorthUp,
     (width, height): (usize, usize),
     src: &NorthUp,
-    inverse: &CsrsTransformer,
+    inverse: &impl Transform,
 ) -> Result<Map> {
-    let cols = axis_nodes(width, node_step(width, out.px, ties::MAX_NODE_SPACING_M));
-    let rows = axis_nodes(height, node_step(height, out.py, ties::MAX_NODE_SPACING_M));
-    let (mc, mr) = (midpoints(&cols), midpoints(&rows));
-    let grid = ties::transform_nodes(&out, cols, rows, inverse)?;
-    let check = ties::transform_nodes(&out, mc, mr, inverse)?;
-    let (src_col, src_row, dz) = source_fields(&grid, &out, src);
-    let (ccol, crow, cdz) = source_fields(&check, &out, src);
-
-    let nc = check.cols.len();
-    let (mut err_px, mut err_dz) = (0.0f64, 0.0f64);
-    for k in 0..ccol.len() {
-        let (c, r) = (check.cols[k % nc], check.rows[k / nc]);
-        let ic = grid.interp_at_pixel(&src_col, c, r);
-        let ir = grid.interp_at_pixel(&src_row, c, r);
-        err_px = err_px.max((ic - ccol[k]).hypot(ir - crow[k]));
-        err_dz = err_dz.max((grid.interp_at_pixel(&dz, c, r) - cdz[k]).abs());
-    }
-    let dz_range = dz
-        .iter()
-        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), &v| {
-            (lo.min(v), hi.max(v))
-        });
+    let grid = TieGrid::sample(&out, (width, height), inverse)?;
     Ok(Map {
         gt: out,
         width,
         height,
-        grid,
-        src_col,
-        src_row,
-        dz,
-        max_interp_error_px: err_px,
-        max_dz_interp_error: err_dz,
-        dz_range,
+        src_col: grid.field(|s| (s.x + s.dx - src.x0) / src.px),
+        src_row: grid.field(|s| (s.y + s.dy - src.y0) / src.py),
+        // The inverse transform maps target height 0 to source height -dz.
+        dz: grid.field(|s| -s.dz),
     })
 }
 
@@ -356,8 +321,9 @@ pub fn run(
     fill: Fill,
 ) -> Result<()> {
     let (sw, sh) = src.raster_size();
-    let cw = axis_weights(&map.grid.cols, map.width);
-    let rw = axis_weights(&map.grid.rows, map.height);
+    let src_col = map.src_col.on_pixels(map.width, map.height);
+    let src_row = map.src_row.on_pixels(map.width, map.height);
+    let dz_px = map.dz.on_pixels(map.width, map.height);
     let bands = src.raster_count();
     let int_type: Vec<bool> = src
         .rasterbands()
@@ -373,12 +339,12 @@ pub fn run(
             let mut scol = Vec::with_capacity(n);
             let mut srow = Vec::with_capacity(n);
             let mut dz = Vec::with_capacity(if dem { n } else { 0 });
-            for &rwt in &rw[oy..oy + oh] {
-                for &cwt in &cw[ox..ox + ow] {
-                    scol.push(map.grid.interp(&map.src_col, cwt, rwt));
-                    srow.push(map.grid.interp(&map.src_row, cwt, rwt));
+            for r in oy..oy + oh {
+                for c in ox..ox + ow {
+                    scol.push(src_col.at(c, r));
+                    srow.push(src_row.at(c, r));
                     if dem {
-                        dz.push(map.grid.interp(&map.dz, cwt, rwt));
+                        dz.push(dz_px.at(c, r));
                     }
                 }
             }
@@ -525,6 +491,44 @@ mod tests {
         assert_eq!(win.nearest(1.5, 1.5), None);
         // Bilinear exactly at the invalid pixel centre: only it has weight.
         assert_eq!(win.bilinear(1.5, 1.5), None);
+    }
+
+    fn translate(dx: f64, dy: f64, dz: f64) -> impl Transform {
+        move |x: &mut [f64], y: &mut [f64], z: &mut [f64]| {
+            for k in 0..x.len() {
+                x[k] += dx;
+                y[k] += dy;
+                z[k] += dz;
+            }
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn translation_maps_output_pixels_back_to_source() {
+        let src = NorthUp {
+            x0: 500.0,
+            px: 1.0,
+            y0: 900.0,
+            py: -1.0,
+        };
+        let (w, h) = (50, 40);
+        let (out, ow, oh) =
+            output_grid(&src, (w, h), &translate(10.25, -3.5, 0.7), true, None).unwrap();
+        // The shifted outline, snapped outward to whole metres.
+        assert_eq!((out.x0, out.y0, out.px, out.py), (510.0, 897.0, 1.0, -1.0));
+        assert_eq!((ow, oh), (51, 41));
+
+        let map = build_map(out, (ow, oh), &src, &translate(-10.25, 3.5, -0.7)).unwrap();
+        assert!(map.max_interp_error_px() < 1e-9);
+        assert!(map.dz.max_interp_error < 1e-12);
+        assert!((map.dz.range.0 - 0.7).abs() < 1e-12 && (map.dz.range.1 - 0.7).abs() < 1e-12);
+        let (col, row) = (map.src_col.on_pixels(ow, oh), map.src_row.on_pixels(ow, oh));
+        for (c, r) in [(0, 0), (17, 5), (ow - 1, oh - 1)] {
+            let (gx, gy) = out.ground(c as f64 + 0.5, r as f64 + 0.5);
+            assert!((col.at(c, r) - (gx - 10.25 - src.x0)).abs() < 1e-9);
+            assert!((row.at(c, r) - (src.y0 - (gy + 3.5))).abs() < 1e-9);
+        }
     }
 
     #[test]

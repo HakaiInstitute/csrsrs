@@ -1,9 +1,13 @@
 //! Tie-point grid: transform a sparse grid of pixel centres, then describe the
-//! horizontal shift as a single translation and the vertical shift as a
-//! bilinearly interpolated surface.
+//! transformation over the whole raster from those samples: as a single
+//! translation, or as bilinearly interpolated fields (height change, source
+//! pixel position).
 //!
-//! Everything here works in *source* pixel space and uses no GDAL, so it can be
-//! unit tested on its own.
+//! Every grid is checked against the transformation at its cell midpoints, so
+//! callers get the interpolation error along with each field.
+//!
+//! Nothing here uses GDAL or needs PROJ: the transformation comes in through
+//! [`Transform`], so tests can use an analytic stand-in.
 
 // Pixel indices and counts are far below 2^52, so usize → f64 is exact.
 #![allow(clippy::cast_precision_loss)]
@@ -17,6 +21,31 @@ pub const MAX_NODE_SPACING_M: f64 = 250.0;
 /// Every axis gets at least this many cells, so the fit is checked across the
 /// whole raster even when it is small.
 const MIN_CELLS_PER_AXIS: usize = 16;
+
+/// Transforms ground coordinates in place, as separate x, y, z columns.
+///
+/// Points that can't be transformed must be set to a non-finite value and the
+/// call must return an error.
+pub trait Transform {
+    /// # Errors
+    /// Fails if any point can't be transformed.
+    fn transform(&self, x: &mut [f64], y: &mut [f64], z: &mut [f64]) -> Result<()>;
+}
+
+impl Transform for CsrsTransformer {
+    fn transform(&self, x: &mut [f64], y: &mut [f64], z: &mut [f64]) -> Result<()> {
+        Ok(self.transform_columns(x, y, z)?)
+    }
+}
+
+impl<F> Transform for F
+where
+    F: Fn(&mut [f64], &mut [f64], &mut [f64]) -> Result<()>,
+{
+    fn transform(&self, x: &mut [f64], y: &mut [f64], z: &mut [f64]) -> Result<()> {
+        self(x, y, z)
+    }
+}
 
 /// A north-up affine geotransform (no rotation terms).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -64,10 +93,20 @@ impl NorthUp {
     }
 }
 
+/// Node step in pixels: about [`MAX_NODE_SPACING_M`] on the ground, but with at
+/// least [`MIN_CELLS_PER_AXIS`] cells along the axis.
+#[must_use]
+pub fn node_step(n: usize, pixel_size: f64) -> usize {
+    // Positive and small (spacing / pixel size), so the cast is exact.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let by_ground = (MAX_NODE_SPACING_M / pixel_size.abs()).floor() as usize;
+    let by_count = n.div_ceil(MIN_CELLS_PER_AXIS);
+    by_ground.min(by_count).max(1)
+}
+
 /// Node positions (pixel-centre coordinates) along one axis of `n` pixels.
 /// Always includes the first and last pixel centres.
-#[must_use]
-pub fn axis_nodes(n: usize, step: usize) -> Vec<f64> {
+fn axis_nodes(n: usize, step: usize) -> Vec<f64> {
     assert!(n > 0 && step > 0);
     let mut nodes: Vec<f64> = (0..n).step_by(step).map(|i| i as f64 + 0.5).collect();
     let last = n as f64 - 0.5;
@@ -77,28 +116,39 @@ pub fn axis_nodes(n: usize, step: usize) -> Vec<f64> {
     nodes
 }
 
-/// Node step in pixels: about [`MAX_NODE_SPACING_M`] on the ground, but with at
-/// least [`MIN_CELLS_PER_AXIS`] cells along the axis.
-#[must_use]
-pub fn node_step(n: usize, pixel_size: f64, max_spacing: f64) -> usize {
-    // Positive and small (spacing / pixel size), so the cast is exact.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let by_ground = (max_spacing / pixel_size.abs()).floor() as usize;
-    let by_count = n.div_ceil(MIN_CELLS_PER_AXIS);
-    by_ground.min(by_count).max(1)
+/// Midpoints between consecutive nodes.
+fn midpoints(nodes: &[f64]) -> Vec<f64> {
+    if nodes.len() == 1 {
+        return nodes.to_vec();
+    }
+    nodes
+        .windows(2)
+        .map(|w| f64::midpoint(w[0], w[1]))
+        .collect()
 }
 
 /// Bilinear lookup along one axis: the index of the left node and the weight of
 /// the right one.
 #[derive(Debug, Clone, Copy)]
-pub struct AxisWeight {
-    pub i: usize,
-    pub t: f64,
+struct AxisWeight {
+    i: usize,
+    t: f64,
 }
 
-/// Precompute [`AxisWeight`]s for every pixel centre `0.5..n-0.5`.
-#[must_use]
-pub fn axis_weights(nodes: &[f64], n: usize) -> Vec<AxisWeight> {
+fn weight_at(nodes: &[f64], c: f64) -> AxisWeight {
+    if nodes.len() == 1 {
+        return AxisWeight { i: 0, t: 0.0 };
+    }
+    let i = nodes
+        .partition_point(|&v| v <= c)
+        .saturating_sub(1)
+        .min(nodes.len() - 2);
+    let t = ((c - nodes[i]) / (nodes[i + 1] - nodes[i])).clamp(0.0, 1.0);
+    AxisWeight { i, t }
+}
+
+/// [`AxisWeight`]s for every pixel centre `0.5..n-0.5`, in one pass.
+fn axis_weights(nodes: &[f64], n: usize) -> Vec<AxisWeight> {
     if nodes.len() == 1 {
         return vec![AxisWeight { i: 0, t: 0.0 }; n];
     }
@@ -115,33 +165,41 @@ pub fn axis_weights(nodes: &[f64], n: usize) -> Vec<AxisWeight> {
     out
 }
 
-/// Transformed tie grid. Values are stored row-major (`rows` outer).
-#[derive(Debug, Clone)]
-pub struct TieGrid {
-    pub cols: Vec<f64>,
-    pub rows: Vec<f64>,
-    pub dx: Vec<f64>,
-    pub dy: Vec<f64>,
-    pub dz: Vec<f64>,
+/// Bilinear interpolation of row-major `values` on a `cols × rows` node grid.
+fn interp(values: &[f64], ncols: usize, nrows: usize, c: AxisWeight, r: AxisWeight) -> f64 {
+    let at = |ri: usize, ci: usize| values[ri * ncols + ci];
+    let c1 = (c.i + 1).min(ncols - 1);
+    let r1 = (r.i + 1).min(nrows - 1);
+    let top = at(r.i, c.i) * (1.0 - c.t) + at(r.i, c1) * c.t;
+    let bot = at(r1, c.i) * (1.0 - c.t) + at(r1, c1) * c.t;
+    top * (1.0 - r.t) + bot * r.t
 }
 
-/// Transform the ground positions of the pixel-centre nodes `cols × rows`.
+/// One transformed point: its ground position and the shift the transformation
+/// applied to it (heights start at 0).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sample {
+    pub x: f64,
+    pub y: f64,
+    pub dx: f64,
+    pub dy: f64,
+    pub dz: f64,
+}
+
+/// Transform points at `cols × rows` (row-major) pixel positions.
 ///
 /// Heights are 0: the shifts between these frames depend on height only at
 /// the parts-per-billion level (µm for terrain heights).
-///
-/// # Errors
-/// Fails if any node is outside the grids PROJ needs.
-pub fn transform_nodes(
+fn transform_points(
     gt: &NorthUp,
-    cols: Vec<f64>,
-    rows: Vec<f64>,
-    transformer: &CsrsTransformer,
-) -> Result<TieGrid> {
+    cols: &[f64],
+    rows: &[f64],
+    transform: &impl Transform,
+) -> Result<Vec<Sample>> {
     let n = cols.len() * rows.len();
     let (mut x, mut y) = (Vec::with_capacity(n), Vec::with_capacity(n));
-    for &r in &rows {
-        for &c in &cols {
+    for &r in rows {
+        for &c in cols {
             let (gx, gy) = gt.ground(c, r);
             x.push(gx);
             y.push(gy);
@@ -149,171 +207,200 @@ pub fn transform_nodes(
     }
     let (x0, y0) = (x.clone(), y.clone());
     let mut z = vec![0.0; n];
-    if let Err(e) = transformer.transform_columns(&mut x, &mut y, &mut z) {
+    if let Err(e) = transform.transform(&mut x, &mut y, &mut z) {
         let bad = x.iter().filter(|v| !v.is_finite()).count();
         bail!(
             "{bad} of {n} tie points could not be transformed. Is the raster inside \
              Canada and are the NRCan grids installed? ({e})"
         );
     }
-    let dx = x.iter().zip(&x0).map(|(a, b)| a - b).collect();
-    let dy = y.iter().zip(&y0).map(|(a, b)| a - b).collect();
-    Ok(TieGrid {
-        cols,
-        rows,
-        dx,
-        dy,
-        dz: z,
-    })
+    Ok((0..n)
+        .map(|k| Sample {
+            x: x0[k],
+            y: y0[k],
+            dx: x[k] - x0[k],
+            dy: y[k] - y0[k],
+            dz: z[k],
+        })
+        .collect())
+}
+
+/// The transformation sampled on a sparse grid of pixel centres, plus a check
+/// sample at every cell midpoint.
+#[derive(Debug, Clone)]
+pub struct TieGrid {
+    cols: Vec<f64>,
+    rows: Vec<f64>,
+    nodes: Vec<Sample>,
+    check_cols: Vec<f64>,
+    check_rows: Vec<f64>,
+    checks: Vec<Sample>,
+}
+
+/// The best single translation and how far the transformation departs from it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Translation {
+    /// Least-squares (mean) shift in ground units.
+    pub dx: f64,
+    pub dy: f64,
+    /// Largest horizontal departure from the shift, at the nodes and cell
+    /// midpoints (ground units).
+    pub max_residual: f64,
 }
 
 impl TieGrid {
-    /// Least-squares translation: the mean shift.
-    #[must_use]
-    pub fn mean_shift(&self) -> (f64, f64) {
-        let n = self.dx.len() as f64;
-        (
-            self.dx.iter().sum::<f64>() / n,
-            self.dy.iter().sum::<f64>() / n,
-        )
+    /// Sample `transform` over a `width × height` raster with geotransform `gt`.
+    ///
+    /// Nodes are about [`MAX_NODE_SPACING_M`] apart and always include the
+    /// edge pixel centres.
+    ///
+    /// # Errors
+    /// Fails if any point can't be transformed.
+    pub fn sample(
+        gt: &NorthUp,
+        (width, height): (usize, usize),
+        transform: &impl Transform,
+    ) -> Result<Self> {
+        let cols = axis_nodes(width, node_step(width, gt.px));
+        let rows = axis_nodes(height, node_step(height, gt.py));
+        let (check_cols, check_rows) = (midpoints(&cols), midpoints(&rows));
+        let nodes = transform_points(gt, &cols, &rows, transform)?;
+        let checks = transform_points(gt, &check_cols, &check_rows, transform)?;
+        Ok(Self {
+            cols,
+            rows,
+            nodes,
+            check_cols,
+            check_rows,
+            checks,
+        })
     }
 
-    /// Largest distance between any node's shift and `(dx, dy)`.
+    /// Number of nodes along each axis (columns, rows).
     #[must_use]
-    pub fn max_residual(&self, dx: f64, dy: f64) -> f64 {
-        self.dx
+    pub fn shape(&self) -> (usize, usize) {
+        (self.cols.len(), self.rows.len())
+    }
+
+    #[must_use]
+    pub fn translation(&self) -> Translation {
+        let n = self.nodes.len() as f64;
+        let dx = self.nodes.iter().map(|s| s.dx).sum::<f64>() / n;
+        let dy = self.nodes.iter().map(|s| s.dy).sum::<f64>() / n;
+        let max_residual = self
+            .nodes
             .iter()
-            .zip(&self.dy)
-            .map(|(a, b)| (a - dx).hypot(b - dy))
-            .fold(0.0, f64::max)
+            .chain(&self.checks)
+            .map(|s| (s.dx - dx).hypot(s.dy - dy))
+            .fold(0.0, f64::max);
+        Translation {
+            dx,
+            dy,
+            max_residual,
+        }
     }
 
+    /// A per-point quantity, interpolated bilinearly between the nodes.
     #[must_use]
-    pub fn dz_range(&self) -> (f64, f64) {
-        self.dz
+    pub fn field(&self, f: impl Fn(&Sample) -> f64) -> Field {
+        let values: Vec<f64> = self.nodes.iter().map(&f).collect();
+        let (nc, nr) = self.shape();
+        let ncheck = self.check_cols.len();
+        let max_interp_error = self
+            .checks
+            .iter()
+            .enumerate()
+            .map(|(k, s)| {
+                let c = weight_at(&self.cols, self.check_cols[k % ncheck]);
+                let r = weight_at(&self.rows, self.check_rows[k / ncheck]);
+                (interp(&values, nc, nr, c, r) - f(s)).abs()
+            })
+            .fold(0.0, f64::max);
+        let range = values
             .iter()
             .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), &v| {
                 (lo.min(v), hi.max(v))
-            })
+            });
+        Field {
+            cols: self.cols.clone(),
+            rows: self.rows.clone(),
+            values,
+            max_interp_error,
+            range,
+        }
     }
+}
 
-    /// Bilinearly interpolated dz from precomputed column and row weights.
+/// A quantity known at the [`TieGrid`] nodes and interpolated bilinearly
+/// between them.
+#[derive(Debug, Clone)]
+pub struct Field {
+    cols: Vec<f64>,
+    rows: Vec<f64>,
+    values: Vec<f64>,
+    /// Largest interpolation error at the cell midpoints.
+    pub max_interp_error: f64,
+    /// Smallest and largest value at the nodes.
+    pub range: (f64, f64),
+}
+
+impl Field {
+    /// Prepare to evaluate the field at every pixel of a `width × height`
+    /// raster (the one the [`TieGrid`] was sampled on).
     #[must_use]
-    pub fn dz_at(&self, c: AxisWeight, r: AxisWeight) -> f64 {
-        self.interp(&self.dz, c, r)
+    pub fn on_pixels(&self, width: usize, height: usize) -> PixelField<'_> {
+        PixelField {
+            field: self,
+            cw: axis_weights(&self.cols, width),
+            rw: axis_weights(&self.rows, height),
+        }
     }
+}
 
-    /// Bilinearly interpolate any per-node field (same layout as `dz`).
-    #[must_use]
-    pub fn interp(&self, field: &[f64], c: AxisWeight, r: AxisWeight) -> f64 {
-        let nc = self.cols.len();
-        let at = |ri: usize, ci: usize| field[ri * nc + ci];
-        let c1 = (c.i + 1).min(nc - 1);
-        let r1 = (r.i + 1).min(self.rows.len() - 1);
-        let top = at(r.i, c.i) * (1.0 - c.t) + at(r.i, c1) * c.t;
-        let bot = at(r1, c.i) * (1.0 - c.t) + at(r1, c1) * c.t;
-        top * (1.0 - r.t) + bot * r.t
-    }
+/// A [`Field`] with precomputed weights for every pixel of its raster.
+pub struct PixelField<'a> {
+    field: &'a Field,
+    cw: Vec<AxisWeight>,
+    rw: Vec<AxisWeight>,
+}
 
-    /// dz at an arbitrary pixel-centre coordinate (slow path, for checks).
+impl PixelField<'_> {
+    /// The field at the centre of pixel `(col, row)`.
     #[must_use]
-    pub fn dz_at_pixel(&self, col: f64, row: f64) -> f64 {
-        self.interp_at_pixel(&self.dz, col, row)
-    }
-
-    /// Any per-node field at an arbitrary pixel-centre coordinate.
-    #[must_use]
-    pub fn interp_at_pixel(&self, field: &[f64], col: f64, row: f64) -> f64 {
-        self.interp(
-            field,
-            weight_at(&self.cols, col),
-            weight_at(&self.rows, row),
+    pub fn at(&self, col: usize, row: usize) -> f64 {
+        let f = self.field;
+        interp(
+            &f.values,
+            f.cols.len(),
+            f.rows.len(),
+            self.cw[col],
+            self.rw[row],
         )
     }
-}
-
-fn weight_at(nodes: &[f64], c: f64) -> AxisWeight {
-    if nodes.len() == 1 {
-        return AxisWeight { i: 0, t: 0.0 };
-    }
-    let i = nodes
-        .partition_point(|&v| v <= c)
-        .saturating_sub(1)
-        .min(nodes.len() - 2);
-    let t = ((c - nodes[i]) / (nodes[i + 1] - nodes[i])).clamp(0.0, 1.0);
-    AxisWeight { i, t }
-}
-
-/// Midpoints between consecutive nodes (for checking interpolation error).
-#[must_use]
-pub fn midpoints(nodes: &[f64]) -> Vec<f64> {
-    if nodes.len() == 1 {
-        return nodes.to_vec();
-    }
-    nodes
-        .windows(2)
-        .map(|w| f64::midpoint(w[0], w[1]))
-        .collect()
-}
-
-/// Summary of how well the tie grid describes the transformation.
-#[derive(Debug, Clone)]
-pub struct Fit {
-    /// Translation applied to the geotransform (ground units).
-    pub dx: f64,
-    pub dy: f64,
-    /// Largest horizontal departure from the translation, at nodes and cell
-    /// midpoints (ground units).
-    pub max_residual: f64,
-    /// Largest error of the bilinear dz surface at the cell midpoints (m).
-    pub max_dz_interp_error: f64,
-    pub dz_range: (f64, f64),
-    pub nodes: (usize, usize),
-}
-
-/// Transform the tie grid and the cell midpoints and summarize the fit.
-///
-/// # Errors
-/// Fails if PROJ can't transform the points.
-pub fn fit(
-    gt: &NorthUp,
-    width: usize,
-    height: usize,
-    transformer: &CsrsTransformer,
-) -> Result<(TieGrid, Fit)> {
-    let max_spacing = MAX_NODE_SPACING_M;
-    let cols = axis_nodes(width, node_step(width, gt.px, max_spacing));
-    let rows = axis_nodes(height, node_step(height, gt.py, max_spacing));
-    let (mc, mr) = (midpoints(&cols), midpoints(&rows));
-    let grid = transform_nodes(gt, cols, rows, transformer)?;
-    let check = transform_nodes(gt, mc, mr, transformer)?;
-
-    let (dx, dy) = grid.mean_shift();
-    let max_residual = grid.max_residual(dx, dy).max(check.max_residual(dx, dy));
-    let nc = check.cols.len();
-    let max_dz_interp_error = check
-        .dz
-        .iter()
-        .enumerate()
-        .map(|(k, &dz)| {
-            let (c, r) = (check.cols[k % nc], check.rows[k / nc]);
-            (grid.dz_at_pixel(c, r) - dz).abs()
-        })
-        .fold(0.0, f64::max);
-    let summary = Fit {
-        dx,
-        dy,
-        max_residual,
-        max_dz_interp_error,
-        dz_range: grid.dz_range(),
-        nodes: (grid.cols.len(), grid.rows.len()),
-    };
-    Ok((grid, summary))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 1 m pixels, origin (1000, 2000).
+    const GT: NorthUp = NorthUp {
+        x0: 1000.0,
+        px: 1.0,
+        y0: 2000.0,
+        py: -1.0,
+    };
+
+    fn shift(dx: f64, dy: f64, dz: impl Fn(f64, f64) -> f64) -> impl Transform {
+        move |x: &mut [f64], y: &mut [f64], z: &mut [f64]| {
+            for k in 0..x.len() {
+                z[k] += dz(x[k], y[k]);
+                x[k] += dx;
+                y[k] += dy;
+            }
+            Ok(())
+        }
+    }
 
     #[test]
     fn nodes_include_edges() {
@@ -325,54 +412,100 @@ mod tests {
     #[test]
     fn step_respects_spacing_and_count() {
         // 0.05 m pixels: 250 m would be 5000 px; 16 cells over 2000 px wins.
-        assert_eq!(node_step(2000, 0.05, 250.0), 125);
+        assert_eq!(node_step(2000, 0.05), 125);
         // 1 m pixels over 100 km: the 250 m spacing wins.
-        assert_eq!(node_step(100_000, 1.0, 250.0), 250);
-        assert_eq!(node_step(3, 1.0, 250.0), 1);
+        assert_eq!(node_step(100_000, 1.0), 250);
+        assert_eq!(node_step(3, 1.0), 1);
     }
 
     #[test]
-    fn weights_match_slow_path_and_interpolate_planes() {
-        let cols = axis_nodes(37, 5);
-        let rows = axis_nodes(23, 4);
-        let nc = cols.len();
-        // dz = a plane, which bilinear interpolation must reproduce exactly.
-        let dz: Vec<f64> = rows
-            .iter()
-            .flat_map(|&r| cols.iter().map(move |&c| 0.3 + 0.01 * c - 0.02 * r))
-            .collect();
-        let grid = TieGrid {
-            cols: cols.clone(),
-            rows: rows.clone(),
-            dx: vec![0.0; dz.len()],
-            dy: vec![0.0; dz.len()],
-            dz,
+    fn pure_translation_fits_exactly() {
+        let grid = TieGrid::sample(&GT, (300, 200), &shift(3.0, -2.0, |_, _| 0.0)).unwrap();
+        let t = grid.translation();
+        assert!(
+            (t.dx - 3.0).abs() < 1e-9 && (t.dy + 2.0).abs() < 1e-9,
+            "{t:?}"
+        );
+        assert!(t.max_residual < 1e-9, "{t:?}");
+        assert_eq!(grid.shape(), (17, 17));
+    }
+
+    #[test]
+    fn rotation_shows_up_as_residual() {
+        // Rotate by 1e-4 rad about the raster centre: the corners move by
+        // about θ · half-diagonal relative to the mean (not exactly, as the
+        // nodes aren't symmetric about the centre).
+        let (cx, cy) = GT.ground(50.0, 50.0);
+        let theta: f64 = 1e-4;
+        let rotate = move |x: &mut [f64], y: &mut [f64], _: &mut [f64]| {
+            for k in 0..x.len() {
+                let (ex, ey) = (x[k] - cx, y[k] - cy);
+                x[k] = cx + ex * theta.cos() - ey * theta.sin();
+                y[k] = cy + ex * theta.sin() + ey * theta.cos();
+            }
+            Ok(())
         };
-        assert_eq!(grid.dz.len(), nc * rows.len());
-        let cw = axis_weights(&cols, 37);
-        let rw = axis_weights(&rows, 23);
-        for (r, &rwt) in rw.iter().enumerate() {
-            for (c, &cwt) in cw.iter().enumerate() {
-                let (cc, rr) = (c as f64 + 0.5, r as f64 + 0.5);
-                let want = 0.3 + 0.01 * cc - 0.02 * rr;
-                assert!((grid.dz_at(cwt, rwt) - want).abs() < 1e-12);
-                assert!((grid.dz_at_pixel(cc, rr) - want).abs() < 1e-12);
+        let t = TieGrid::sample(&GT, (100, 100), &rotate)
+            .unwrap()
+            .translation();
+        let corner = theta * 49.5 * 2f64.sqrt();
+        assert!(
+            (t.max_residual / corner - 1.0).abs() < 0.1,
+            "{t:?} vs {corner}"
+        );
+    }
+
+    #[test]
+    fn planar_field_has_no_interpolation_error() {
+        let plane = |x: f64, y: f64| 0.3 + 0.01 * x - 0.02 * y;
+        let (w, h) = (37, 23);
+        let grid = TieGrid::sample(&GT, (w, h), &shift(0.0, 0.0, plane)).unwrap();
+        let dz = grid.field(|s| s.dz);
+        assert!(dz.max_interp_error < 1e-12);
+        let px = dz.on_pixels(w, h);
+        for r in 0..h {
+            for c in 0..w {
+                let (x, y) = GT.ground(c as f64 + 0.5, r as f64 + 0.5);
+                assert!((px.at(c, r) - plane(x, y)).abs() < 1e-12);
             }
         }
+        let (lo, hi) = dz.range;
+        assert!((lo - plane(1000.5, 2000.0 - 0.5)).abs() < 1e-12);
+        assert!((hi - plane(1036.5, 2000.0 - 22.5)).abs() < 1e-12);
     }
 
     #[test]
-    fn single_node_axis() {
-        let w = axis_weights(&[0.5], 1);
-        assert_eq!((w[0].i, w[0].t), (0, 0.0));
-        let grid = TieGrid {
-            cols: vec![0.5],
-            rows: vec![0.5],
-            dx: vec![1.0],
-            dy: vec![2.0],
-            dz: vec![3.0],
+    fn curved_field_reports_interpolation_error() {
+        let bowl = |x: f64, _: f64| (x - 1000.0).powi(2) * 1e-3;
+        let grid = TieGrid::sample(&GT, (300, 10), &shift(0.0, 0.0, bowl)).unwrap();
+        // Bilinear between nodes 19 px apart overestimates x² by (19/2)² at the
+        // midpoint.
+        let err = grid.field(|s| s.dz).max_interp_error;
+        assert!((err - 9.5f64.powi(2) * 1e-3).abs() < 1e-9, "{err}");
+    }
+
+    #[test]
+    fn single_pixel_raster() {
+        let grid = TieGrid::sample(&GT, (1, 1), &shift(1.0, 2.0, |_, _| 3.0)).unwrap();
+        assert_eq!(grid.shape(), (1, 1));
+        let t = grid.translation();
+        assert_eq!((t.dx, t.dy, t.max_residual), (1.0, 2.0, 0.0));
+        assert_eq!(grid.field(|s| s.dz).on_pixels(1, 1).at(0, 0), 3.0);
+    }
+
+    #[test]
+    fn failed_points_are_counted() {
+        let fail_east = |x: &mut [f64], _: &mut [f64], _: &mut [f64]| {
+            for v in x.iter_mut().filter(|v| **v > 1050.0) {
+                *v = f64::INFINITY;
+            }
+            bail!("outside the grid")
         };
-        assert_eq!(grid.dz_at_pixel(0.5, 0.5), 3.0);
-        assert_eq!(grid.mean_shift(), (1.0, 2.0));
+        let err = TieGrid::sample(&GT, (100, 2), &fail_east).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("tie points could not be transformed"),
+            "{err}"
+        );
     }
 }
